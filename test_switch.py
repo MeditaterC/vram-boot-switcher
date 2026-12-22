@@ -10,6 +10,7 @@ from unittest.mock import patch, Mock
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ui_language import CHINESE
 import switch as m
 import bootmenu as b
 
@@ -184,7 +185,7 @@ class TestSwitch(unittest.TestCase):
 
     def test_asus_staged_write_strict_mode_reproduces_failure(self):
         self.mem = FakeAsus()
-        with self.assertRaisesRegex(m.Stop, "仍读到 98304 MiB"):
+        with self.assertRaisesRegex(m.Stop, "仍读到 98304 MiB" if CHINESE else "still reads 98304 MiB"):
             self.asus_switch(permit=False)
         self.assertEqual(self.mem.events, [1, 192])
         self.assertEqual(self.fw.values, self.before)
@@ -220,7 +221,7 @@ class TestSwitch(unittest.TestCase):
         def change(_):
             self.mem.codes[3] = 9
         with patch.object(sys, "platform", "win32"), patch.object(m.time, "sleep", side_effect=change):
-            with self.assertRaisesRegex(m.Stop, "档位表"):
+            with self.assertRaisesRegex(m.Stop, "档位表" if CHINESE else "size table"):
                 m.switch(self.fw, self.mem, self.plan, 192, 1, self.reboot, allow_pending=True, approved_mib=512)
         self.assertEqual(self.fw.values, self.before)
         self.reboot.assert_not_called()
@@ -251,7 +252,7 @@ class TestSwitch(unittest.TestCase):
         def change(_):
             self.fw.next(8)
         with patch.object(sys, "platform", "win32"), patch.object(m.time, "sleep", side_effect=change):
-            with self.assertRaisesRegex(m.Stop, "启动目标变化"):
+            with self.assertRaisesRegex(m.Stop, "启动目标变化" if CHINESE else "boot target changed"):
                 m.switch(self.fw, self.mem, self.plan, 192, 1, self.reboot, allow_pending=True, approved_mib=512)
         self.assertEqual(m.bootnext(self.fw), 8)
         self.assertEqual(self.mem.events, [1, 192])
@@ -279,16 +280,16 @@ class TestSwitch(unittest.TestCase):
             (dev / "device").write_text("0x1586\n")
             (dev / "mem_info_vram_total").write_text(str(512 * 2**20))
             self.assertIn("512.0 MiB", m.linux_status(root))
-            self.assertIn("未取得 UMA", m.linux_status(root))
+            self.assertIn("未取得 UMA" if CHINESE else "No UMA setting", m.linux_status(root))
             with self.assertRaises(m.Stop):
                 m.LinuxMemory(root)
             (dev / "uma/carveout_options").write_text("0: Minimum (512 MB)\n1:  (1 GB)\n2: High (96 GB)\n")
             (dev / "uma/carveout").write_text("0\n")
             gpu = m.LinuxMemory(root)
-            self.assertIn("UMA 档位    512 MiB", m.linux_status(root))
+            self.assertIn("UMA 档位    512 MiB" if CHINESE else "UMA setting    512 MiB", m.linux_status(root))
             (dev / "mem_info_vram_total").write_text(str(96 * 2**30))
             self.assertIn("98,304.0 MiB", m.linux_status(root))
-            self.assertIn("驱动可选档位", m.linux_status(root))
+            self.assertIn("驱动可选档位" if CHINESE else "Available sizes", m.linux_status(root))
             self.assertEqual(m.memory_goal(*gpu.probe(), 98304), 2)
             with self.assertRaises(m.Stop):
                 gpu.select(192)

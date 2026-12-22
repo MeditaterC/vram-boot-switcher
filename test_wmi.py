@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ui_language import CHINESE
 import build_ubuntu as deb
 import bootmenu as bm
 import picker
@@ -127,14 +128,14 @@ class TransactionTests(unittest.TestCase):
 
     def test_inconsistent_active(self):
         self.active = 1024
-        with self.assertRaisesRegex(core.Stop, "当前容量不同"):
+        with self.assertRaisesRegex(core.Stop, "当前容量不同" if CHINESE else "disagree on the current size"):
             self.run_ui()
         self.no_change()
         self.assertEqual(self.events, ["load", "unload"])
 
     def test_changed_before_commit(self):
         self.read.side_effect = [(512, self.options), (1024, self.options)]
-        with self.assertRaisesRegex(core.Stop, "其他程序更改"):
+        with self.assertRaisesRegex(core.Stop, "其他程序更改" if CHINESE else "Another program changed"):
             self.run_ui()
         self.no_change()
 
@@ -156,7 +157,7 @@ class TransactionTests(unittest.TestCase):
 
     def test_deferred_requires_consent(self):
         self.deferred = True
-        with self.assertRaisesRegex(core.Stop, "仍读到"):
+        with self.assertRaisesRegex(core.Stop, "仍读到" if CHINESE else "still reads"):
             self.run_ui(pending=False)
         self.assertEqual(self.events, ["load", "512 98304", "restore", "unload"])
         self.power.assert_not_called()
@@ -172,7 +173,7 @@ class TransactionTests(unittest.TestCase):
         def third_value(command):
             self.active = 32768
         self.send.side_effect = third_value
-        with self.assertRaisesRegex(core.Stop, "意外"):
+        with self.assertRaisesRegex(core.Stop, "意外" if CHINESE else "Unexpected"):
             self.run_ui()
         self.send.assert_called_once()
         self.power.assert_not_called()
@@ -205,14 +206,14 @@ class TransactionTests(unittest.TestCase):
     def test_untrusted_96_cannot_fall_back_to_amd(self):
         self.state.return_value = wmi.Capability(False, False, "wrong BIOS")
         self.gpu.active_bytes = lambda:98304 * 2**20
-        with self.assertRaisesRegex(core.Stop, "显存档位不可用"):
+        with self.assertRaisesRegex(core.Stop, "显存档位不可用" if CHINESE else "VRAM size is unavailable"):
             self.run_ui(target=512)
         self.no_change()
 
     def test_existing_bootnext_stays_intact(self):
         self.fw.next(11)
         self.before = self.fw.values.copy()
-        with self.assertRaisesRegex(core.Stop, "一次性启动计划"):
+        with self.assertRaisesRegex(core.Stop, "一次性启动计划" if CHINESE else "one-time boot"):
             self.run_ui()
         self.assertEqual(self.events, [])
         self.no_change()
@@ -294,9 +295,9 @@ class PreflightTests(unittest.TestCase):
         self.keys.write_bytes(bytes(4)+signature_list(b"old query"))
         state = wmi.capability(self.tmp)
         self.assertTrue(state.candidate and not state.ready)
-        self.assertIn("登记", state.message)
+        self.assertIn("登记" if CHINESE else "Enroll", state.message)
         (self.efi / ("MokNew-" + wmi.SHIM)).touch()
-        self.assertIn("待确认", wmi.capability(self.tmp).message)
+        self.assertIn("待确认" if CHINESE else "pending", wmi.capability(self.tmp).message)
         self.secure.write_bytes(bytes(5))
         self.assertIn("Secure Boot", wmi.capability(self.tmp).message)
         self.device.side_effect = ValueError("wrong BIOS")
@@ -319,7 +320,7 @@ class PreflightTests(unittest.TestCase):
         self.kmod.assert_not_called()
 
     def test_runtime_file_ownership(self):
-        with self.assertRaisesRegex(ValueError, "安装"):
+        with self.assertRaisesRegex(ValueError, "安装" if CHINESE else "Install"):
             wmi.trusted_install()
         self.kmod.assert_not_called()
 
@@ -345,7 +346,7 @@ class PreflightTests(unittest.TestCase):
                 self.fail()
         self.kmod.assert_called_once()
         self.module.mkdir(parents=True)
-        with self.assertRaisesRegex(ValueError, "已加载"):
+        with self.assertRaisesRegex(ValueError, "已加载" if CHINESE else "already loaded"):
             with wmi.loaded():
                 self.fail()
         self.kmod.assert_called_once()

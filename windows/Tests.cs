@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using System.Drawing;
+using System.Globalization;
+using System.Threading;
 
 namespace UmaBoot {
     sealed class MockPrefs : IPreferences {
@@ -65,6 +67,10 @@ namespace UmaBoot {
         }
         [STAThread]
         static void Main(string[] args) {
+            foreach (string id in new [] {"zh-CN", "zh-SG", "zh-Hans", "zh-Hans-HK", "zh-CHS"})
+                Check(Ui.Simplified(id), "Simplified "+id);
+            foreach (string id in new [] {"zh-TW", "zh-Hant-CN", "zh-HK", "zh-MO", "zh", "ja-JP", "en-US", ""})
+                Check(!Ui.Simplified(id), "English fallback "+id);
             var p = new MockPrefs();
             var f = new Fake();
             var menu = new Menu(f);
@@ -123,27 +129,35 @@ namespace UmaBoot {
             Application.SetCompatibleTextRenderingDefault(false);
             f.Next(null);
             menu = new Menu(f);
-            using (var form = new Selector(menu,p)) {
-                form.Show();
-                Application.DoEvents();
-                Check(form.Target.Items.Count==3 && form.Target.SelectedIndex==1, "initial target");
-                Check(form.SizeBox.SelectedIndex==1 && form.Restart.Checked && form.Go.Enabled, "initial selection");
-                Check(form.AcceptButton == form.Back && form.CancelButton == form.Back, "close safe");
-                form.Target.SelectedIndex=2;
-                form.SizeBox.SelectedIndex=9;
-                form.Off.Checked=true;
-                Check(form.Go.Text=="立即关机" && form.Selection.Mib==98304 && form.Selection.Off,"off");
-                form.Target.SelectedIndex=1;
-                Check(!form.Off.Checked && form.SizeBox.SelectedIndex==1 && form.Go.Text=="立即重启","independent");
-                form.Target.SelectedIndex=2;
-                Check(form.Off.Checked && form.SizeBox.SelectedIndex==9 && form.Destination.Index==5,"drafts");
-                form.Target.SelectedIndex=1;
-                Application.DoEvents();
-                using (var bmp = new Bitmap(form.Width, form.Height)) {
-                    form.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));
-                    bmp.Save("windows-ui.png",System.Drawing.Imaging.ImageFormat.Png);
+            foreach (string culture in new [] {"en-US", "zh-CN", "zh-TW"}) {
+                Thread.CurrentThread.CurrentUICulture = new CultureInfo(culture);
+                bool zh = culture == "zh-CN";
+                using (var form = new Selector(menu,p)) {
+                    form.Show();
+                    Check(form.Text==(zh ? "显存与系统切换" : "VRAM & Boot Switcher"), "window title");
+                    Check(form.Restart.Text==(zh ? "重启" : "Restart"), "localized restart");
+                    Check(form.SizeBox.Items[0].ToString()==(zh ? "保持不变" : "Keep current"), "unchanged");
+                    Check(form.Target.Items[0].ToString().Contains(zh ? "当前" : "Current"), "current");
+                    Application.DoEvents();
+                    Check(form.Target.Items.Count==3 && form.Target.SelectedIndex==1, "initial target");
+                    Check(form.SizeBox.SelectedIndex==1 && form.Restart.Checked && form.Go.Enabled, "initial selection");
+                    Check(form.AcceptButton == form.Back && form.CancelButton == form.Back, "close safe");
+                    form.Target.SelectedIndex=2;
+                    form.SizeBox.SelectedIndex=9;
+                    form.Off.Checked=true;
+                    Check(form.Go.Text==(zh ? "立即关机" : "Shut down now") && form.Selection.Mib==98304 && form.Selection.Off,"off");
+                    form.Target.SelectedIndex=1;
+                    Check(!form.Off.Checked && form.SizeBox.SelectedIndex==1 && form.Go.Text==(zh ? "立即重启" : "Restart now"),"independent");
+                    form.Target.SelectedIndex=2;
+                    Check(form.Off.Checked && form.SizeBox.SelectedIndex==9 && form.Destination.Index==5,"drafts");
+                    form.Target.SelectedIndex=1;
+                    Application.DoEvents();
+                    using (var bmp = new Bitmap(form.Width, form.Height)) {
+                        form.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));
+                        bmp.Save("windows-ui.png",System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    form.Close();
                 }
-                form.Close();
             }
             f.Next(5);
             using (var form = new Selector(new Menu(f),p)) Check(!form.Go.Enabled,"preexisting");

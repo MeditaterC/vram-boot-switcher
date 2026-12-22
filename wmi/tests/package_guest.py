@@ -20,7 +20,7 @@ def guest_files(add, package):
         add(name, stat.S_IFREG | mode, data)
 
     with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package]))) as tar:
-        for name in ["switch.py", "px13_wmi.py", "wmi/signed/px13_wmi_uma.ko"]:
+        for name in ["switch.py", "px13_wmi.py", "ui_language.py", "wmi/signed/px13_wmi_uma.ko"]:
             path = "usr/lib/px13-uma-switch/" + name
             data = tar.extractfile("./" + path).read()
             if data != (HERE.parents[1] / name).read_bytes():

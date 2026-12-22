@@ -4,10 +4,14 @@ import sys
 import tempfile
 
 sys.path.append(str(Path(__file__).resolve().parent))
+import os
 import picker
 import bootmenu as bm
 import switch as core
 import px13_wmi as wmi
+
+
+chinese = os.environ.get("LANG") == "zh_CN.UTF-8" and not os.environ.get("LANGUAGE")
 
 
 def widgets(widget):
@@ -36,12 +40,16 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             assert rows[pos].entry.label in labels and core.bootkey(rows[pos].plan.index) in labels, labels
         if current is not None:
             verify_label(current)
-        assert window.get_title() == "显存与系统切换"
+        assert window.get_title() == ("显存与系统切换" if chinese else "VRAM & Boot Switcher")
+        assert cancel.get_label() == ("取消" if chinese else "Cancel")
+        assert size.get_title() == ("预留显存" if chinese else "Reserved VRAM")
+        assert size.get_model().get_string(0) == ("保持不变" if chinese else "Keep current")
+        assert register.get_label() == ("登记…" if chinese else "Enroll…")
         assert window.get_default_widget() == cancel
         assert all("PX13" not in str(getattr(w, "get_label", lambda: "")()) for w in widgets(window))
         assert go.get_sensitive() == (current is not None and pending is None)
         assert boot.get_selected() == (current or 0)
-        assert not off.get_active() and go.get_label() == "授权并重启"
+        assert not off.get_active() and go.get_label() == ("授权并重启" if chinese else "Authorize and restart")
         if pending is not None:
             go.emit("clicked")
             assert not result and "Boot0004" in note.get_text()
@@ -57,6 +65,8 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             size.set_selected(9)
             assert size.get_selected_item().get_string() == "96 GiB · WMI"
             assert go.get_sensitive() == state.ready
+            if not state.ready:
+                assert note.get_text() == state.message
             register.emit("clicked")
             assert result == ([picker.ENROLL_MOK] if state.can_enroll else [])
             result.clear()
@@ -66,7 +76,7 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
         if gpu:
             size.set_selected(8)
         off.set_active(True)
-        assert go.get_label() == "授权并关机"
+        assert go.get_label() == ("授权并关机" if chinese else "Authorize and shut down")
         boot.set_selected(2)
         verify_label(2)
         assert not off.get_active() and size.get_selected() == 0 and go.get_sensitive()
@@ -89,11 +99,11 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    for status in [wmi.Capability(True, False, "需登记公钥。", True),
-                   wmi.Capability(True, False, "待确认。"),
-                   wmi.Capability(True, True, "已登记。"), None]:
+    for status in [wmi.Capability(True, False, "需登记公钥。" if chinese else "Enroll the key.", True),
+                   wmi.Capability(True, False, "待确认。" if chinese else "Pending."),
+                   wmi.Capability(True, True, "已登记。" if chinese else "Enrolled."), None]:
         verify(status, Path(tmp))
     verify(None, Path(tmp), gpu=False)
     verify(None, Path(tmp), current=None)
     verify(None, Path(tmp), pending=4)
-print("GTK OK, 7 configurations")
+print("GTK OK, 7 configurations", os.environ.get("LANGUAGE") or os.environ.get("LANG"))

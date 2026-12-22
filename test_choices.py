@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ui_language import CHINESE
 import switch as core
 import bootmenu as bm
 import px13_wmi as wmi
@@ -88,7 +89,7 @@ class ChoiceTests(unittest.TestCase):
         self.assertNotEqual(entries[0].key, entries[2].key)
         self.assertNotEqual(entries[0].title, entries[2].title)
         self.assertIn("FreeBSD", entries[3].title)
-        self.assertIn("当前", entries[1].title)
+        self.assertIn("当前" if CHINESE else "Current", entries[1].title)
 
     def test_first_run_targets_current_without_changing_memory(self):
         prefs = self.prefs()

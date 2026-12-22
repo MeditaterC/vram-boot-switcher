@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ui_language import CHINESE
 import launcher
 import mok_enroll as mok
 import px13_wmi as wmi
@@ -80,7 +81,7 @@ class EnrollmentTests(unittest.TestCase):
 
     def test_mismatched_full_key_even_if_short_matches(self):
         self.payload = bytes(len(self.der))
-        with self.assertRaisesRegex(ValueError, "未能核实"):
+        with self.assertRaisesRegex(ValueError, "未能核实" if CHINESE else "Could not verify a single pending certificate"):
             mok.submit()
         self.assertFalse(wmi.RECEIPT.exists())
 

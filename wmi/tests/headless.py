@@ -19,8 +19,9 @@ with tempfile.TemporaryDirectory(prefix="px13-gtk-") as tmp:
                 if sock.exists():
                     break
                 time.sleep(0.02)
-            subprocess.run(["/usr/bin/python3", "-I", "-S", "-B", str(root / "check_gtk.py")],
-                           cwd=tmp, env=env, timeout=15, check=True)
+            for lang, preferred in (("C.UTF-8", ""), ("zh_CN.UTF-8", ""), ("zh_CN.UTF-8", "zh_TW:zh_CN")):
+                subprocess.run(["/usr/bin/python3", "-I", "-S", "-B", str(root / "check_gtk.py")],
+                               cwd=tmp, env=dict(env, LANG=lang, LANGUAGE=preferred), timeout=15, check=True)
         finally:
             server.terminate()
             server.wait(timeout=3)

@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
 """Verify the local PX13 module signature. Read-only."""
 import hashlib
 from pathlib import Path
@@ -21,6 +22,10 @@ CN = META["signer"]
 ENV = {"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 
 
+def tr(english, chinese):
+    return chinese if sys._xoptions.get("uma_ui") == "zh_CN" else english
+
+
 def check(ok, reason):
     if not ok:
         raise SystemExit(reason)
@@ -31,37 +36,37 @@ def run(*args, data=None):
 
 
 def verify():
-    check(not CERT.is_symlink() and not MODULE.is_symlink(), "拒绝符号链接")
+    check(not CERT.is_symlink() and not MODULE.is_symlink(), tr("Symbolic links are not allowed", "拒绝符号链接"))
     der = CERT.read_bytes()
     ko = MODULE.read_bytes()
-    check(hashlib.sha256(der).hexdigest() == DER_SHA256, "证书摘要不符")
-    check(hashlib.sha256(ko).hexdigest() == SIGNED_SHA256, "已签名模块摘要不符")
+    check(hashlib.sha256(der).hexdigest() == DER_SHA256, tr("Certificate checksum mismatch", "证书摘要不符"))
+    check(hashlib.sha256(ko).hexdigest() == SIGNED_SHA256, tr("Signed module checksum mismatch", "已签名模块摘要不符"))
     magic = b"~Module signature appended~\n"
-    check(ko.endswith(magic), "未找到模块签名")
+    check(ko.endswith(magic), tr("Missing module signature", "未找到模块签名"))
     trailer = ko[-len(magic)-12:-len(magic)]
-    check(trailer[:8] == b"\0\0\2" + b"\0"*5, "签名格式异常")
+    check(trailer[:8] == b"\0\0\2" + b"\0"*5, tr("Invalid signature format", "签名格式异常"))
     length = int.from_bytes(trailer[8:], "big")
     end = len(ko) - len(magic) - 12
     original = ko[:end-length]
-    check(hashlib.sha256(original).hexdigest() == ORIGINAL_SHA256, "模块内容与已验证的原件不同")
-    check(run("modinfo", "-F", "vermagic", MODULE).split()[0] == RELEASE, "模块内核版本不符")
-    check(run("modinfo", "-F", "signer", MODULE) == CN, "签名人不符")
-    check(run("modinfo", "-F", "sig_hashalgo", MODULE) == "sha512", "模块签名算法不符")
+    check(hashlib.sha256(original).hexdigest() == ORIGINAL_SHA256, tr("Module differs from the verified original", "模块内容与已验证的原件不同"))
+    check(run("modinfo", "-F", "vermagic", MODULE).split()[0] == RELEASE, tr("Module kernel version mismatch", "模块内核版本不符"))
+    check(run("modinfo", "-F", "signer", MODULE) == CN, tr("Unexpected signer", "签名人不符"))
+    check(run("modinfo", "-F", "sig_hashalgo", MODULE) == "sha512", tr("Unexpected module signature algorithm", "模块签名算法不符"))
     with tempfile.TemporaryDirectory(prefix="px13-verify-") as td:
         pem = Path(td) / "cert.pem"
         body = Path(td) / "module.bin"
         body.write_bytes(original)
         run("openssl", "x509", "-inform", "DER", "-in", CERT, "-out", pem)
         text = run("openssl", "x509", "-in", pem, "-noout", "-text")
-        check("CA:FALSE" in text and "1.3.6.1.4.1.2312.16.1.2" in text, "证书用途异常")
+        check("CA:FALSE" in text and "1.3.6.1.4.1.2312.16.1.2" in text, tr("Unexpected certificate purpose", "证书用途异常"))
         run("openssl", "verify", "-check_ss_sig", "-CAfile", pem, "-no-CApath", "-no-CAstore", pem)
         run("openssl", "cms", "-verify", "-binary", "-nointern", "-inform", "DER",
             "-content", body, "-certfile", pem, "-CAfile", pem, "-no-CApath", "-no-CAstore",
             "-purpose", "any", "-out", "/dev/null", data=ko[end-length:end])
-    print("验签通过，证书用途和模块内容均匹配。", CN)
-    print("证书 SHA-256", DER_SHA256)
+    print(tr("Signature, certificate purpose and module verified.", "验签通过，证书用途和模块内容均匹配。"), CN)
+    print(tr("Certificate SHA-256", "证书 SHA-256"), DER_SHA256)
     print(run("openssl", "x509", "-inform", "DER", "-in", CERT, "-noout", "-fingerprint", "-sha1"))
-    print("所需内核", RELEASE, "当前内核", platform.release())
+    print(tr("Required kernel", "所需内核"), RELEASE, tr("Running kernel", "当前内核"), platform.release())
 
 
 if __name__ == "__main__":

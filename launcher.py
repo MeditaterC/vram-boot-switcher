@@ -17,8 +17,9 @@ sys.path.append(str(HERE))  # The launchers use isolated Python with no site pac
 import switch as core
 import picker
 import bootmenu as menu
+from ui_language import UI_OPTION, tr
 
-TITLE = "显存与系统切换"
+TITLE = picker.TITLE
 LINUX_APP = ("/usr/lib/uma-boot-switch/launcher.py" if HERE == Path("/usr/lib/uma-boot-switch")
              else "/usr/lib/px13-uma-switch/launcher.py")
 ZENITY = "/usr/bin/zenity"
@@ -41,7 +42,7 @@ def elevate_windows(shell):
     ct.set_last_error(0)
     code = run(None, "runas", sys.executable, params, str(HERE), 1) or 0
     if code <= 32 and ct.get_last_error() != 1223:  # ERROR_CANCELLED
-        raise core.Stop(f"未取得管理员权限，已停止。Windows 返回 {code}。")
+        raise core.Stop(tr("Could not obtain administrator privileges. Windows returned {}.").format(code))
 
 
 @contextlib.contextmanager
@@ -56,16 +57,16 @@ def win_lock():
     if not lock:
         raise ct.WinError(err)
     try:
-        core.require(err != 183, "已有切换窗口，请先处理该窗口。")
+        core.require(err != 183, tr("Another switch window is open. Finish there first."))
         yield
     finally:
         kernel.CloseHandle(lock)
 
 
 def windows(args, shell):
-    core.require(args in ([], ["--elevated"]), "双击入口不接受其他参数。")
+    core.require(args in ([], ["--elevated"]), tr("This shortcut does not accept additional arguments."))
     if not shell.IsUserAnAdmin():
-        core.require(not args, "管理员授权未生效。")
+        core.require(not args, tr("Administrator access was not granted."))
         elevate_windows(shell)
         return
     with win_lock(), contextlib.redirect_stdout(io.StringIO()):
@@ -81,13 +82,15 @@ def zenity(text, ask=False, *, info=False):
     args = [ZENITY, kind, "--no-markup",
             "--title=" + TITLE, "--width=520", "--text=" + text]
     if ask:
-        args += ["--default-cancel", "--ok-label=打开登记终端", "--cancel-label=取消",
+        args += ["--default-cancel", tr("--ok-label=Open enrollment terminal"), tr("--cancel-label=Cancel"),
                  f"--timeout={LIMIT}"]
+    else:
+        args.append(tr("--ok-label=OK"))
     # Zenity allows environment overrides for its Cancel/Timeout exit statuses.
     clean = {k: v for k, v in os.environ.items() if not k.startswith("ZENITY_")}
     code = subprocess.run(args, stdin=subprocess.DEVNULL, env=clean).returncode
     if ask and code not in (0, 1, 5):
-        raise core.Stop("无法显示确认窗口，已取消切换。")
+        raise core.Stop(tr("Could not display the prompt. The operation was canceled."))
     return code == 0
 
 
@@ -113,7 +116,7 @@ def sync_preferences(request, send, source):
     ticket = secrets.token_hex(16)
     send({"kind": "save", "args": request.args(), "ticket": ticket})
     core.require(select.select([source], [], [], 10)[0] and
-                 source.readline(80) == "saved " + ticket + "\n", "未能保存本次选择，取消电源操作。")
+                 source.readline(80) == "saved " + ticket + "\n", tr("Could not save your selection. The power action was canceled."))
 
 
 def linux_worker(source, output, args):
@@ -124,14 +127,14 @@ def linux_worker(source, output, args):
     try:
         import fcntl
         core.require(os.geteuid() == 0 and os.environ.get("PKEXEC_UID", "").isdecimal(),
-                     "未通过系统认证。")
-        core.require(str(Path(__file__).resolve()) == LINUX_APP, "请运行已安装的 Linux 版本。")
+                     tr("System authentication failed."))
+        core.require(str(Path(__file__).resolve()) == LINUX_APP, tr("Run the installed Linux application."))
         request = menu.Request.decode(args)
         with open(__file__, "rb") as lock, contextlib.redirect_stdout(io.StringIO()):
             try:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise core.Stop("已有切换窗口，请先处理该窗口。")
+                raise core.Stop(tr("Another switch window is open. Finish there first."))
             menu.execute(request, allow_pending=True,
                          before_power=lambda: sync_preferences(request, send, source))
         send({"kind": "done"})
@@ -149,15 +152,15 @@ def linux_session(proc, prefs, request):
         status = proc.wait()
         if status == 126:  # polkit authentication dismissed
             return
-        raise core.Stop(f"无法获取系统权限或启动检查（{status}）。请检查 polkit 和桌面认证代理。")
+        raise core.Stop(tr("Authorization or startup failed ({}). Check polkit and your desktop authentication agent.").format(status))
     event = json.loads(line)
     if event.get("kind") == "error":
         raise core.Stop(event["text"])
     core.require(event.get("kind") == "save" and event.get("args") == request.args(),
-                 "执行请求与界面选择不一致。")
+                 tr("The request does not match the selection in the window."))
     ticket = event.get("ticket", "")
     core.require(isinstance(ticket, str) and len(ticket) == 32 and
-                 all(c in "0123456789abcdef" for c in ticket), "保存请求格式异常。")
+                 all(c in "0123456789abcdef" for c in ticket), tr("The save request is invalid."))
     with saved_choice(prefs, request) as save:
         save()
         proc.stdin.write("saved " + ticket + "\n")
@@ -165,33 +168,31 @@ def linux_session(proc, prefs, request):
         proc.stdin.close()
         reply = proc.stdout.readline(16384)
         if not reply:
-            raise core.Stop("切换程序连接已断开，请检查当前设置。")
+            raise core.Stop(tr("Lost connection to the helper. Check your current settings."))
         end = json.loads(reply)
         if end.get("kind") == "error":
             raise core.Stop(end["text"])
-        core.require(end.get("kind") == "done" and proc.wait() == 0, "未收到执行结果，请核对当前设置。")
+        core.require(end.get("kind") == "done" and proc.wait() == 0, tr("No result received. Check your current settings."))
 
 
 def linux_enroll():
     core.require(os.geteuid() != 0 and str(Path(__file__).resolve()) == LINUX_APP,
-                 "请用普通用户从已安装的程序发起登记。")
+                 tr("Start enrollment from the installed app as a regular user."))
     state = core.px13_wmi.capability()
     if not state.can_enroll:
         zenity(state.message, info=True)
         return
     import mok_enroll
-    text = ("登记显存设置模块的公钥？" +
+    text = (tr("Enroll the VRAM module’s public key?") +
             "\n\nSHA-256\n" + core.px13_wmi.CERT_SHA256 +
-            "\n\n请在终端中按提示授权，并设置一次性 MOK 密码。"
-            "手动重启进入 Linux 时，仍需在 Enroll MOK 页面确认。"
-            "\n\n本次操作不会加载模块、修改显存或重启。")
+            tr("\n\nAuthenticate in the terminal and set a temporary MOK password. The next time you restart into Linux, confirm the certificate on the Enroll MOK screen.\n\nThis step will not load the module, adjust VRAM or restart your computer."))
     if zenity(text, ask=True) is True:
         subprocess.run(mok_enroll.TERMINAL, cwd="/", check=True)
 
 
 def linux_desktop():
-    core.require(os.geteuid() != 0, "请用普通用户打开桌面图标。程序会自动请求管理员权限。")
-    core.require(Path(LINUX_APP).is_file(), "请先安装 Linux 软件包。")
+    core.require(os.geteuid() != 0, tr("Open the app as a regular user. It will request administrator access when needed."))
+    core.require(Path(LINUX_APP).is_file(), tr("Install the Linux package first."))
     prefs = menu.Preferences(menu.scan()[0])
     selection = picker.linux(prefs)
     if selection is picker.ENROLL_MOK:
@@ -199,7 +200,7 @@ def linux_desktop():
     if selection is None:
         return
     cmd = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/python3",
-           "-I", "-S", "-B", "-u", "-X", "utf8", LINUX_APP, "--linux-worker", *selection.args()]
+           "-I", "-S", "-B", "-u", "-X", "utf8", "-X", UI_OPTION, LINUX_APP, "--linux-worker", *selection.args()]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           text=True, encoding="utf-8", cwd="/") as proc:
         try:
@@ -215,7 +216,7 @@ def main(args):
         try:
             windows(args, ct.WinDLL("shell32", use_last_error=True))
         except Exception as exc:
-            win_dialog("切换未完成。\n\n" + str(exc)[:2000])
+            win_dialog(tr("Could not complete the switch.\n\n") + str(exc)[:2000])
             return 2
     elif sys.platform.startswith("linux"):
         if args[:1] == ["--linux-worker"]:
@@ -227,10 +228,10 @@ def main(args):
             if args == ["--status"]:
                 zenity(core.linux_status(), info=True)
                 return 0
-            core.require(not args, "桌面入口不接受其他参数。")
+            core.require(not args, tr("This desktop launcher does not accept additional arguments."))
             linux_desktop()
         except Exception as exc:
-            zenity("切换未完成。\n\n" + str(exc)[:2000])
+            zenity(tr("Could not complete the switch.\n\n") + str(exc)[:2000])
             return 2
     else:
         return 2

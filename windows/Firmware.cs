@@ -45,10 +45,10 @@ namespace UmaBoot {
         internal byte[] Record;
         internal Volume Disk;
         internal bool Current;
-        internal string Title { get { return Label + "   ·   " + Name(Index) + (Current ? "   ·   当前" : ""); } }
+        internal string Title { get { return Label + "   ·   " + Name(Index) + (Current ? Ui.Text("   ·   Current", "   ·   当前") : ""); } }
         internal string Details { get {
-            string path = String.IsNullOrEmpty(Loader) ? "固件启动项" : Loader;
-            return Disk == null ? path : ("分区 " + Disk.Id.ToString().Substring(0,8) + "    " + path);
+            string path = String.IsNullOrEmpty(Loader) ? Ui.Text("Firmware boot entry", "固件启动项") : Loader;
+            return Disk == null ? path : (Ui.Text("Partition ", "分区 ") + Disk.Id.ToString().Substring(0,8) + "    " + path);
         } }
         internal static string Name(ushort index) { return "Boot" + index.ToString("X4"); }
         internal bool Available(List<Volume> disks) {
@@ -90,7 +90,7 @@ namespace UmaBoot {
                         using (var sha = SHA256.Create())
                             hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
                         return new BootEntry { Index=number, Record=data, Current=number==current, Disk=volume,
-                            Key=Name(number)+"-"+hash, Label=label.Length==0 ? "未命名启动项" : label,
+                            Key=Name(number)+"-"+hash, Label=label.Length==0 ? Ui.Text("Unnamed boot entry", "未命名启动项") : label,
                             Loader=Clean(path.ToString(),100) };
                     }
                     if (type < 1 || type > 6) return null;
@@ -140,7 +140,7 @@ namespace UmaBoot {
                 Sizes.All(kv => other.Sizes.ContainsKey(kv.Key) && other.Sizes[kv.Key] == kv.Value);
         }
         internal static string Format(int mib) {
-            return mib == 0 ? "自动" : (mib%1024 == 0 ? (mib/1024)+" GiB" : mib+" MiB");
+            return mib == 0 ? Ui.Text("Auto", "自动") : (mib%1024 == 0 ? (mib/1024)+" GiB" : mib+" MiB");
         }
     }
 
@@ -185,7 +185,7 @@ namespace UmaBoot {
                 if (!LookupPrivilegeValue(null,"SeSystemEnvironmentPrivilege",out priv.Luid) ||
                     !AdjustTokenPrivileges(token,false,ref priv,0,IntPtr.Zero,IntPtr.Zero) ||
                     Marshal.GetLastWin32Error() != 0)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "无法取得 UEFI 访问权限。");
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), Ui.Text("Could not obtain permission to access UEFI.", "无法取得 UEFI 访问权限。"));
             } finally { CloseHandle(token); }
         }
         public byte[] Get(string name) {
@@ -195,12 +195,12 @@ namespace UmaBoot {
             if (n != 0) return data.Take((int)n).ToArray();
             int error = Marshal.GetLastWin32Error();
             if (error == 203) return null;
-            if (error == 1) throw new InvalidOperationException("当前系统无法访问 UEFI 变量。");
+            if (error == 1) throw new InvalidOperationException(Ui.Text("This system cannot access UEFI variables.", "当前系统无法访问 UEFI 变量。"));
             throw new Win32Exception(error);
         }
         public void Next(ushort? index) {
             if (index.HasValue && Get("BootNext") != null)
-                throw new InvalidOperationException("已有其他一次性启动计划。");
+                throw new InvalidOperationException(Ui.Text("Another one-time boot is already scheduled.", "已有其他一次性启动计划。"));
             byte[] data = index.HasValue ? BitConverter.GetBytes(index.Value) : null;
             if (!SetFirmwareEnvironmentVariableExW("BootNext",Efi,data,index.HasValue ? 2u : 0u,7))
                 throw new Win32Exception();
@@ -229,7 +229,7 @@ namespace UmaBoot {
         public void Select(int index) {
             byte[] result = Request(index);
             if (result.Length < 4 || BitConverter.ToInt32(result,0) != 1)
-                throw new InvalidOperationException("固件没有确认显存设置。");
+                throw new InvalidOperationException(Ui.Text("The firmware did not confirm the VRAM setting.", "固件没有确认显存设置。"));
         }
         public void Power(bool off) {
             var info = new System.Diagnostics.ProcessStartInfo(
@@ -238,7 +238,7 @@ namespace UmaBoot {
             info.CreateNoWindow = true;
             using (var child = System.Diagnostics.Process.Start(info)) {
                 child.WaitForExit();
-                if (child.ExitCode != 0) throw new InvalidOperationException("系统拒绝了电源请求。");
+                if (child.ExitCode != 0) throw new InvalidOperationException(Ui.Text("The system rejected the power request.", "系统拒绝了电源请求。"));
             }
         }
     }

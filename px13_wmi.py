@@ -12,6 +12,8 @@ import struct
 import subprocess
 import uuid
 
+from ui_language import tr
+
 KERNEL = "7.0.0-48-generic"
 BIOS = "HN7306EA.314"
 MODULE = "px13_wmi_uma"
@@ -66,11 +68,11 @@ def enrolled(data, der):
     """Compare the full public certificate in the EFI_SIGNATURE_LIST records."""
     matches = 0
     while data:
-        require(len(data) >= 28, "MOK 列表不完整。")
+        require(len(data) >= 28, tr("Incomplete MOK list."))
         kind, size, header, entry = struct.unpack_from("<16sIII", data)
         first = 28 + header
         require(first <= size <= len(data) and entry > 16 and (size - first) % entry == 0,
-                "MOK 列表格式无效。")
+                tr("Invalid MOK list format."))
         if kind == X509:
             matches += sum(data[i+16:i+entry] == der for i in range(first, size, entry))
         data = data[size:]
@@ -78,9 +80,9 @@ def enrolled(data, der):
 
 
 def checked(path, digest):
-    require(not path.is_symlink() and path.is_file(), "缺少 WMI 模块或公钥文件。")
+    require(not path.is_symlink() and path.is_file(), tr("The WMI module or certificate is missing."))
     data = path.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == digest, "WMI 模块或公钥校验未通过。")
+    require(hashlib.sha256(data).hexdigest() == digest, tr("WMI module or certificate verification failed."))
     return data
 
 
@@ -88,12 +90,12 @@ def check_device(sysdir):
     dmi = sysdir / "class/dmi/id"
     for name, value in [("sys_vendor", "ASUS"), ("product_name", "ProArt PX13 HN7306EA"),
                         ("board_name", "HN7306EA"), ("bios_version", BIOS)]:
-        require((dmi / name).read_text().strip() == value, "当前设备或固件版本不匹配此 WMI 扩展。")
+        require((dmi / name).read_text().strip() == value, tr("This device or firmware version does not match the WMI extension."))
     wmi = sysdir / "bus/wmi/devices" / GUID
     require(wmi.is_dir() and (wmi / "object_id").read_text().strip() == "NB"
             and (wmi / "instance_count").read_text().strip() == "1"
             and (wmi.resolve().parents[2] / "firmware_node/uid").read_text().strip() == "ATK",
-            "未找到匹配的华硕 ATK WMI 设备。")
+            tr("No matching ASUS ATK WMI device found."))
 
 
 def capability(sysdir=SYS):
@@ -105,34 +107,34 @@ def capability(sysdir=SYS):
     except (OSError, ValueError) as exc:
         return Capability(False, False, str(exc))
     try:
-        require(platform.release() == KERNEL, f"96 GiB 模块仅匹配内核 {KERNEL}，请使用匹配的安装包。")
+        require(platform.release() == KERNEL, tr("The 96 GiB extension requires kernel {}. Use a matching package.").format(KERNEL))
         variables = sysdir / "firmware/efi/efivars"
         require((variables / ("SecureBoot-" + EFI)).read_bytes()[4:] == b"\x01"
                 and (variables / ("SetupMode-" + EFI)).read_bytes()[4:] == b"\x00",
-                "未确认 Secure Boot 开启。")
+                tr("Could not confirm that Secure Boot is enabled."))
         modes = (sysdir / "kernel/security/lockdown").read_text()
-        require("[integrity]" in modes or "[confidentiality]" in modes, "未确认内核锁定状态。")
-        require(not (variables / ("MokSBStateRT-" + SHIM)).exists(), "请检查 shim 验证状态。")
+        require("[integrity]" in modes or "[confidentiality]" in modes, tr("Could not verify kernel lockdown."))
+        require(not (variables / ("MokSBStateRT-" + SHIM)).exists(), tr("Check the shim validation status."))
         require(not any((variables / (name + "-" + SHIM)).exists()
                         for name in ("MokDel", "MokDelAuth", "MokSBState")),
-                "有其他 MOK 管理操作待确认，请先核对。")
+                tr("Other MOK changes are pending. Review them first."))
         if not enrolled((variables / ("MokListRT-" + SHIM)).read_bytes()[4:], der):
             if any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")):
                 if pending_verified(variables):
-                    return Capability(True, False, "新公钥已提交，等待手动重启进入 Linux 确认 Enroll MOK。")
-                raise ValueError("存在待确认的 MOK 请求，请先核对名单，避免重复登记。")
-            return Capability(True, False, "需登记显存设置模块的公钥。", True)
+                    return Capability(True, False, tr("Public key submitted. Restart into Linux when ready and confirm Enroll MOK."))
+                raise ValueError(tr("A MOK request is pending. Check the list before submitting another request."))
+            return Capability(True, False, tr("Enroll the VRAM module’s public key first."), True)
     except (OSError, ValueError) as exc:
         return Capability(True, False, str(exc))
-    return Capability(True, True, "证书已登记，授权后将核对实时档位。")
+    return Capability(True, True, tr("Certificate enrolled. Live VRAM options will be checked after authorization."))
 
 
 def trusted_install():
-    require(FILES == INSTALL / "wmi/signed", "请先安装软件包，再从应用菜单或安装目录运行。")
+    require(FILES == INSTALL / "wmi/signed", tr("Install the package first. Launch it from the application menu or installation directory."))
     for path in (INSTALL, INSTALL / "wmi", FILES, FILES / "PX13-UMA.der", FILES / (MODULE + ".ko")):
         info = path.lstat()
         require(not stat.S_ISLNK(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
-                "安装文件的所有者或权限异常，停止加载。")
+                tr("Unexpected owner or permissions on installed files. Module loading canceled."))
 
 
 def kmod(*args):
@@ -144,18 +146,18 @@ def kmod(*args):
 @contextmanager
 def loaded():
     """Only own a fresh, verified instance. Never unload someone else's module."""
-    require(os.geteuid() == 0, "需要管理员权限才能核对实时 WMI 档位。")
+    require(os.geteuid() == 0, tr("Administrator access is required to check live WMI settings."))
     state = capability()
-    require(state.ready, "无法启用华硕 WMI。 " + state.message)
+    require(state.ready, tr("Could not enable ASUS WMI. ") + state.message)
     trusted_install()
     location = SYS / "module" / MODULE
-    require(not location.exists() and not CONTROL.exists(), "设置模块已加载，请先核对其他操作。")
+    require(not location.exists() and not CONTROL.exists(), tr("The settings module is already loaded. Check for other operations first."))
     result = kmod("/usr/sbin/insmod", str(FILES / (MODULE + ".ko")))
-    require(result.returncode == 0, "未能加载已签名模块，请检查内核、证书和固件档位。\n" + result.stderr.strip())
+    require(result.returncode == 0, tr("Could not load the signed module. Check the kernel, certificate and firmware options.\n") + result.stderr.strip())
     try:
         require((location / "version").read_text().strip() == "1.2.0" and
                 (CONTROL / "status").is_file() and (CONTROL / "request").is_file(),
-                "WMI 设置模块接口不完整。")
+                tr("The WMI module interface is incomplete."))
         yield
     finally:
         result = kmod("/usr/sbin/rmmod", MODULE)
@@ -164,14 +166,14 @@ def loaded():
             import sys
             cause = sys.exc_info()[1]
             prefix = f"{cause}\n" if cause is not None else ""
-            raise ValueError(prefix + "设置模块未确认卸载。请核对当前状态，勿重复执行。\n" + result.stderr.strip())
+            raise ValueError(prefix + tr("Could not confirm module removal. Check its status before trying again.\n") + result.stderr.strip())
 
 
 def read_status():
     raw = (CONTROL / "status").read_text(encoding="ascii").split()
-    require(len(raw) == 1 + len(SIZES) and all(x.isdecimal() for x in raw), "华硕 WMI 状态无效。")
+    require(len(raw) == 1 + len(SIZES) and all(x.isdecimal() for x in raw), tr("Invalid ASUS WMI state."))
     active, *options = map(int, raw)
-    require(tuple(options) == SIZES and active in options, "华硕 WMI 档位表不匹配，停止切换。")
+    require(tuple(options) == SIZES and active in options, tr("The ASUS WMI size table did not match. Switch canceled."))
     return active, {v: v for v in options}
 
 
@@ -179,8 +181,8 @@ def send(command):
     data = (command + "\n").encode("ascii")
     fd = os.open(CONTROL / "request", os.O_WRONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
     try:
-        require(os.write(fd, data) == len(data), "WMI 请求未完整提交。")
+        require(os.write(fd, data) == len(data), tr("The WMI request was incomplete."))
     except OSError as exc:
-        raise ValueError("WMI 拒绝或未确认此次设置，请核实显存，勿反复写入。 " + str(exc)) from exc
+        raise ValueError(tr("WMI rejected or did not confirm the setting. Verify VRAM before attempting another write. ") + str(exc)) from exc
     finally:
         os.close(fd)

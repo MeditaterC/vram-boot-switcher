@@ -18,6 +18,7 @@ import uuid
 
 import switch as core
 from switch import Stop, require
+from ui_language import tr
 
 
 def digest(*fields):
@@ -50,7 +51,7 @@ def parse_entry(data):
         return None
     try:
         stop = next(i for i in range(6, len(data)-1, 2) if data[i:i+2] == b"\0\0")
-        label = clean(data[6:stop].decode("utf-16-le")) or "未命名启动项"
+        label = clean(data[6:stop].decode("utf-16-le")) or tr("Unnamed boot entry")
         pos, end = stop + 2, stop + 2 + plen
         if end > len(data):
             return None
@@ -136,16 +137,16 @@ class Destination:
 
     @property
     def title(self):
-        return self.entry.label + "  ·  " + core.bootkey(self.plan.index) + ("  ·  当前" if self.current else "")
+        return self.entry.label + "  ·  " + core.bootkey(self.plan.index) + (tr("  ·  Current") if self.current else "")
 
     @property
     def detail(self):
         items = []
         if self.entry.part:
-            items.append("分区 " + self.entry.part[:8])
+            items.append(tr("Partition ") + self.entry.part[:8])
         if self.entry.loader:
             items.append(self.entry.loader)
-        return "   ".join(items) or "固件启动项"
+        return "   ".join(items) or tr("Firmware boot entry")
 
 
 def destinations(fw):
@@ -165,10 +166,10 @@ def destinations(fw):
             parts = list(partitions())
         except (OSError, ValueError, KeyError, TypeError, Stop, subprocess.SubprocessError) as exc:
             if all(row.entry.part for row in rows):
-                raise Stop("无法核对启动分区。请检查磁盘和分区查询工具。") from exc
+                raise Stop(tr("Could not verify the boot partition. Check the disk and partition tools.")) from exc
             parts = []
         rows = [row for row in rows if online(row.entry, parts)]
-    require(rows, "没有找到可用的 UEFI 启动项。请确认磁盘已连接、启动项已启用且系统以 UEFI 模式启动。")
+    require(rows, tr("No usable UEFI boot entries found. Check that the disk is connected, its boot entry is enabled and the system booted in UEFI mode."))
     return rows
 
 
@@ -192,13 +193,13 @@ class Memory:
 
     @property
     def labels(self):
-        return ["保持不变"] + [core.capacity(n) + (" · WMI" if self.via_wmi(n) else "") for n in self.choices]
+        return [tr("Keep current")] + [core.capacity(n) + (" · WMI" if self.via_wmi(n) else "") for n in self.choices]
 
     @property
     def subtitle(self):
         if self.current is None:
-            return self.reason or "未检测到兼容接口，可单独选择启动项"
-        return "当前档位为 " + core.capacity(self.current)
+            return self.reason or tr("VRAM control unavailable. You can still choose a boot entry.")
+        return tr("Currently ") + core.capacity(self.current)
 
 
 def detect_memory():
@@ -206,19 +207,19 @@ def detect_memory():
         if sys.platform == "win32":
             device = core.AsusMemory()
             idx, table = device.probe()
-            require(idx in table, "当前显存档位未知。")
+            require(idx in table, tr("The current VRAM setting is unknown."))
             return Memory(table[idx], tuple(core.targets(table)), "atk"), device
         device = core.LinuxMemory()
         state = core.px13_wmi.capability()
         # The signed extension is restricted to its validated adapter even on multi-GPU hosts.
         if state.candidate and core.read_text(device.device / "device").lower() != "0x1586":
-            state = core.px13_wmi.Capability(False, False, "当前设备不匹配扩展模块。")
+            state = core.px13_wmi.Capability(False, False, tr("The extension does not support this device."))
         info = core.linux_options(device, state)
         return Memory(info.current, tuple(info.choices), "amd:" + str(device.device),
                       state if info.wmi else None), device
     except (OSError, ValueError, Stop, subprocess.SubprocessError) as exc:
-        reason = str(exc) if isinstance(exc, Stop) else "未检测到兼容的显存接口"
-        return Memory(reason=reason.rstrip("。") + "，仅切换启动项"), None
+        reason = str(exc) if isinstance(exc, Stop) else tr("No compatible VRAM interface found")
+        return Memory(reason=reason.rstrip("。.") + tr(". Boot selection only.")), None
 
 
 @dataclass(frozen=True)
@@ -231,7 +232,7 @@ class Request:
     def __post_init__(self):
         require(type(self.index) is int and 0 <= self.index <= 65535 and
                 type(self.size) is int and 0 <= self.size < 2**32 and type(self.off) is bool and
-                type(self.stamp) is str and re.fullmatch("[0-9a-f]{64}", self.stamp), "启动参数无效。")
+                type(self.stamp) is str and re.fullmatch("[0-9a-f]{64}", self.stamp), tr("Invalid boot arguments."))
 
     def args(self):
         return [f"{self.index:04X}", str(self.size), "poweroff" if self.off else "reboot", self.stamp]
@@ -240,7 +241,7 @@ class Request:
     def decode(cls, args):
         require(len(args) == 4 and re.fullmatch("[0-9A-F]{4}", args[0]) and
                 re.fullmatch("0|[1-9][0-9]{0,9}", args[1]) and args[2] in ("poweroff", "reboot"),
-                "启动参数格式错误。")
+                tr("Invalid format for boot arguments."))
         return cls(int(args[0], 16), int(args[1]), args[2] == "poweroff", args[3])
 
 
@@ -253,13 +254,13 @@ class Menu:
 
     def destination(self, index):
         return core.exactly((r for r in self.rows if r.plan.index == index),
-                            "所选启动项已失效。请重新打开程序并检查磁盘。")
+                            tr("This boot entry is no longer available. Check the disk and reopen the app."))
 
     def request(self, index, size, off):
         target = self.destination(index)
         if self.pending is not None:
-            raise Stop(f"已有一次性启动计划 {core.bootkey(self.pending)}，不会覆盖。")
-        require(self.memory.allowed(size), "显存档位不可用，请重新选择或保持不变。")
+            raise Stop(tr("A one-time boot to {} is already scheduled. It will not be replaced.").format(core.bootkey(self.pending)))
+        require(self.memory.allowed(size), tr("The selected VRAM size is unavailable. Select another size or keep the current setting."))
         gpu = (self.memory.backend, self.memory.current, self.memory.choices,
                self.memory.via_wmi(size)) if size else ()
         stamp = digest(self.order, target.key, target.current, gpu, size, off)
@@ -331,12 +332,12 @@ class Preferences:
     def choose(self, pos, capacity, off):
         require(type(pos) is int and 0 <= pos < len(self.menu.rows)
                 and type(capacity) is int and 0 <= capacity < len(self.menu.memory.values)
-                and type(off) is bool, "请选择有效的启动项、容量和电源操作。")
+                and type(off) is bool, tr("Choose a valid boot entry, VRAM size and power action."))
         return self.menu.request(self.menu.rows[pos].plan.index, self.menu.memory.values[capacity], off)
 
     def remember(self, request):
         row = self.menu.destination(request.index)
-        require(request == self.menu.request(request.index, request.size, request.off), "选择已失效。")
+        require(request == self.menu.request(request.index, request.size, request.off), tr("This selection is no longer valid."))
         data = read_settings(self.path)
         data["last"][self.source] = row.key
         data["profiles"][row.key] = {"mib": request.size, "poweroff": request.off}
@@ -361,7 +362,7 @@ def execute(request, *, before_power=None, allow_pending=False):
     """Only invoked after explicit submission. Recreate all state with the authorized process."""
     menu, fw, device = scan()
     require(request == menu.request(request.index, request.size, request.off),
-            "启动顺序、启动项或显存配置已变化。请重新选择。")
+            tr("The boot order, boot entry or VRAM settings changed. Choose again."))
     row = menu.destination(request.index)
     core.guard_entry(fw, row.plan)
     with ExitStack() as stack:
@@ -371,19 +372,19 @@ def execute(request, *, before_power=None, allow_pending=False):
                 device = core.LinuxWmiMemory(menu.memory.current)
             old, table = device.probe()
             goal = core.memory_goal(old, table, request.size)
-            require(table[old] == menu.memory.current, "显存接口报告的当前容量不同，未提交设置。")
+            require(table[old] == menu.memory.current, tr("VRAM interfaces disagree on the current size. No settings were submitted."))
         else:
             device, old, goal, table = KeepMemory(), 0, 0, None
 
         def recheck():
             require(tuple(core.order(fw)) == menu.order and fw.get(core.bootkey(request.index)) == row.plan.record,
-                    "启动顺序或所选启动项发生变化。")
+                    tr("The boot order or selected entry changed."))
             if row.entry.part:
-                require(online(row.entry, list(partitions())), "目标分区已断开或发生变化。")
+                require(online(row.entry, list(partitions())), tr("The target partition changed or was disconnected."))
 
         def finish():
             recheck()
-            require(core.bootnext(fw) == request.index, "一次性启动项已变化。")
+            require(core.bootnext(fw) == request.index, tr("The one-time boot entry changed."))
             if before_power:
                 before_power()
             power(request.off)
@@ -394,44 +395,44 @@ def execute(request, *, before_power=None, allow_pending=False):
 
 
 def cli():
-    parser = argparse.ArgumentParser(description="列出 UEFI 入口和显存档位。默认只读。", allow_abbrev=False)
-    parser.add_argument("--boot", metavar="HHHH", help="指定四位十六进制启动编号，含当前系统")
-    parser.add_argument("--apply", action="store_true", help="立即执行所选设置并请求重启或关机")
-    parser.add_argument("--poweroff", action="store_true", help="执行后关机")
-    parser.add_argument("--target-mib", type=int, default=None, help="目标显存 MiB，省略保持不变")
-    parser.add_argument("--allow-pending", action="store_true", help="允许华硕接口成功后在下次开机核实容量")
-    parser.add_argument("--status", action="store_true", help="只读 Linux 当前显存")
-    parser.add_argument("--check-wmi", action="store_true", help="仅查询受支持的已签名 WMI 扩展")
+    parser = argparse.ArgumentParser(description=tr("List UEFI boot entries and VRAM sizes. Read-only by default."), allow_abbrev=False)
+    parser.add_argument("--boot", metavar="HHHH", help=tr("Four-digit hexadecimal boot number, including the current system"))
+    parser.add_argument("--apply", action="store_true", help=tr("Apply the selection and request a restart or shutdown immediately"))
+    parser.add_argument("--poweroff", action="store_true", help=tr("Shut down after applying"))
+    parser.add_argument("--target-mib", type=int, default=None, help=tr("Target VRAM in MiB. Omit to keep the current setting"))
+    parser.add_argument("--allow-pending", action="store_true", help=tr("Allow verification at the next boot after a successful ASUS request"))
+    parser.add_argument("--status", action="store_true", help=tr("Show current VRAM on Linux without making changes"))
+    parser.add_argument("--check-wmi", action="store_true", help=tr("Query only the supported signed WMI extension"))
     args = parser.parse_args()
     try:
         if args.status or args.check_wmi:
-            require(len(sys.argv) == 2 and sys.platform.startswith("linux"), "只读检查需单独在 Linux 下运行。")
+            require(len(sys.argv) == 2 and sys.platform.startswith("linux"), tr("Run the read-only check separately on Linux."))
             if args.status:
                 print(core.linux_status())
             else:
                 core.check_wmi()
             return 0
         require(args.boot is not None or not (args.apply or args.poweroff or args.allow_pending
-                or args.target_mib is not None), "请用 --boot 明确指定启动目标。")
+                or args.target_mib is not None), tr("Specify the target explicitly with --boot."))
         menu = scan()[0]
         for row in menu.rows:
             print(row.title, "  ", row.detail)
         print(menu.memory.subtitle)
-        print("预留显存   " + "、".join(menu.memory.labels))
+        print(tr("Reserved VRAM   ") + tr(", ").join(menu.memory.labels))
         if menu.memory.wmi:
             print("WMI   " + menu.memory.wmi.message)
         if menu.pending is not None:
-            print("已有一次性启动计划", core.bootkey(menu.pending))
+            print(tr("One-time boot already scheduled"), core.bootkey(menu.pending))
         if args.boot is not None:
-            require(re.fullmatch("[A-Fa-f0-9]{4}", args.boot), "启动编号必须为四位十六进制。")
+            require(re.fullmatch("[A-Fa-f0-9]{4}", args.boot), tr("The boot number must be four hexadecimal digits."))
             req = menu.request(int(args.boot, 16), args.target_mib or 0, args.poweroff)
-            print("所选", menu.destination(req.index).title, core.capacity(req.size) if req.size else "保持不变",
-                  "关机" if req.off else "重启")
+            print(tr("Selected"), menu.destination(req.index).title, core.capacity(req.size) if req.size else tr("Keep current"),
+                  tr("Shut down") if req.off else tr("Restart"))
             if args.apply:
                 execute(req, allow_pending=args.allow_pending)
                 return 0
-        print("只读预览，未提交任何设置。")
+        print(tr("Read-only preview. No changes were submitted."))
         return 0
     except (Stop, ValueError, OSError, subprocess.SubprocessError) as exc:
-        print("未完成。", exc, file=sys.stderr)
+        print(tr("Operation incomplete."), exc, file=sys.stderr)
         return 2

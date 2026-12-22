@@ -61,6 +61,7 @@ class TestClick(unittest.TestCase):
         cmd = self.popen.call_args.args[0]
         self.assertEqual(cmd[:3], ["/usr/bin/pkexec","--disable-internal-agent","/usr/bin/python3"])
         self.assertIn("-I",cmd)
+        self.assertIn(ui.UI_OPTION, cmd)
         self.assertEqual(cmd[-5:], ["--linux-worker", *self.req.args()])
         proc.stdin.write.assert_called_once_with("saved "+self.ticket+"\n")
         self.assertEqual(bm.Preferences(self.menu).options, [(2, True)])

@@ -10,10 +10,13 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parent
-DEST = ROOT / "px13-uma-switch_1.3.0-1_amd64.deb"
-GENERIC = ROOT / "uma-boot-switch_1.3.0-1_all.deb"
+DEST = ROOT / "px13-uma-switch_1.4.0-1_amd64.deb"
+GENERIC = ROOT / "uma-boot-switch_1.4.0-1_all.deb"
 EPOCH = 1767225600
 DATA = {
+    "usr/share/doc/px13-uma-switch/copyright": "LICENSE",
+    "usr/share/doc/px13-uma-switch/WMI-COPYING": "wmi/COPYING",
+    "usr/lib/px13-uma-switch/ui_language.py": "ui_language.py",
     "usr/lib/px13-uma-switch/launcher.py": "launcher.py",
     "usr/lib/px13-uma-switch/bootmenu.py": "bootmenu.py",
     "usr/lib/px13-uma-switch/switch.py": "switch.py",
@@ -28,7 +31,7 @@ DATA = {
     "usr/share/applications/px13-uma-switch.desktop": "显存与系统切换-扩展.desktop",
 }
 CONTROL = b"""Package: px13-uma-switch
-Version: 1.3.0-1
+Version: 1.4.0-1
 Architecture: amd64
 Section: utils
 Priority: optional
@@ -42,12 +45,16 @@ Description: One-time UEFI boot selector with optional VRAM settings
 
 
 GENERIC_DATA = {
-    "usr/lib/uma-boot-switch/" + name: name for name in ("bootmenu.py", "launcher.py", "switch.py", "picker.py")
+    "usr/lib/uma-boot-switch/" + name: name for name in ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
 }
-GENERIC_DATA.update({"usr/share/applications/uma-boot-switch.desktop": "显存与系统切换.desktop",
-                     "usr/share/doc/uma-boot-switch/README.md": "README.md"})
+GENERIC_DATA["usr/share/applications/uma-boot-switch.desktop"] = "显存与系统切换.desktop"
+GENERIC_DATA["usr/share/doc/uma-boot-switch/copyright"] = "LICENSE"
+GENERIC_DATA.update({
+    "usr/share/doc/uma-boot-switch/" + name: name
+    for name in ("README.md", "README.zh-CN.md", "docs/linux.png", "docs/linux-en.png")
+})
 GENERIC_CONTROL = b"""Package: uma-boot-switch
-Version: 1.3.0-1
+Version: 1.4.0-1
 Architecture: all
 Section: utils
 Priority: optional

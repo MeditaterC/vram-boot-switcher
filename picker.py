@@ -7,8 +7,9 @@ import sys
 from pathlib import Path
 
 import switch as core
+from ui_language import CHINESE, tr
 
-TITLE = "显存与系统切换"
+TITLE = tr("VRAM & Boot Switcher")
 ENROLL_MOK = object()
 
 
@@ -27,7 +28,7 @@ def linux_widgets(prefs, callback):
     menu = prefs.menu
     mem = menu.memory
     options = prefs.options.copy()
-    window = Adw.Window(title=TITLE, default_width=492, resizable=False)
+    window = Adw.Window(title=TITLE, default_width=492 if CHINESE else 530, resizable=False)
     layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     window.set_content(layout)
     bar = Adw.HeaderBar()
@@ -37,10 +38,10 @@ def linux_widgets(prefs, callback):
                    margin_start=24, margin_end=24, margin_top=18, margin_bottom=22)
     layout.append(body)
 
-    group = Adw.PreferencesGroup(title="下次启动")
+    group = Adw.PreferencesGroup(title=tr("Next boot"))
     placeholder = int(prefs.default is None)
-    labels = (["请选择启动项"] if placeholder else []) + [row.title for row in menu.rows]
-    boot = Adw.ComboRow(title="启动项", use_subtitle=False, use_markup=False,
+    labels = ([tr("Choose a boot entry")] if placeholder else []) + [row.title for row in menu.rows]
+    boot = Adw.ComboRow(title=tr("Boot entry"), use_subtitle=False, use_markup=False,
                         model=Gtk.StringList.new(labels), selected=prefs.default or 0)
     # Keep the ID visible even when firmware entries have identical long titles.
     numbers = {r.title: core.bootkey(r.plan.index) for r in menu.rows}
@@ -66,20 +67,20 @@ def linux_widgets(prefs, callback):
     detail.add_css_class("caption")
     detail.add_css_class("dim-label")
     body.append(detail)
-    settings = Adw.PreferencesGroup(title="启动设置")
-    size = Adw.ComboRow(title="预留显存", subtitle=mem.subtitle, use_markup=False,
+    settings = Adw.PreferencesGroup(title=tr("Boot settings"))
+    size = Adw.ComboRow(title=tr("Reserved VRAM"), subtitle=mem.subtitle, use_markup=False,
                         model=Gtk.StringList.new(mem.labels), sensitive=bool(mem.choices))
     settings.add(size)
-    enroll = Adw.ActionRow(title="登记 MOK 公钥", subtitle="仅提交公钥，重启时间由你决定")
-    register = Gtk.Button(label="登记…", valign=Gtk.Align.CENTER)
+    enroll = Adw.ActionRow(title=tr("Enroll MOK certificate"), subtitle=tr("Submit the public key now. Restart when ready."))
+    register = Gtk.Button(label=tr("Enroll…"), valign=Gtk.Align.CENTER)
     enroll.add_suffix(register)
     enroll.set_activatable_widget(register)
     settings.add(enroll)
-    action = Adw.ActionRow(title="完成设置后")
+    action = Adw.ActionRow(title=tr("After applying"))
     buttons = Gtk.Box(valign=Gtk.Align.CENTER)
     buttons.add_css_class("linked")
-    restart = Gtk.ToggleButton(label="重启", active=True, width_request=76)
-    off = Gtk.ToggleButton(label="关机", width_request=76)
+    restart = Gtk.ToggleButton(label=tr("Restart"), active=True, width_request=76)
+    off = Gtk.ToggleButton(label=tr("Shut down"), width_request=76)
     off.set_group(restart)
     buttons.append(restart)
     buttons.append(off)
@@ -91,7 +92,7 @@ def linux_widgets(prefs, callback):
     note.add_css_class("caption")
     body.append(note)
     foot = Gtk.Box(spacing=12, homogeneous=True)
-    back = Gtk.Button(label="取消", height_request=38)
+    back = Gtk.Button(label=tr("Cancel"), height_request=38)
     go = Gtk.Button()
     go.add_css_class("suggested-action")
     foot.append(back)
@@ -109,18 +110,18 @@ def linux_widgets(prefs, callback):
         enroll.set_visible(bool(blocked and mem.wmi.can_enroll))
         go.set_sensitive(bool(active is not None and valid_size and not blocked and menu.pending is None
                               and off.get_active() != restart.get_active()))
-        action_name = "关机" if off.get_active() else "重启"
-        go.set_label("授权并" + action_name)
+        action_name = tr("shut down") if off.get_active() else tr("restart")
+        go.set_label(tr("Authorize and shut down") if off.get_active() else tr("Authorize and restart"))
         if menu.pending is not None:
-            text = f"已有一次性启动计划 {core.bootkey(menu.pending)}，本次不会覆盖。"
+            text = tr("A one-time boot to {} is already scheduled. It will be left in place.").format(core.bootkey(menu.pending))
         elif blocked:
             text = mem.wmi.message
         elif active is None:
-            text = "未识别当前启动项，请手动选择下一次要启动的系统。"
+            text = tr("Could not identify the current boot entry. Choose the system to start next.")
         else:
-            text = f"启动项仅生效一次。授权后立即{action_name}，请先保存工作。"
+            text = tr("This boot choice applies once. Save your work now.\nYour computer will {} as soon as you authorize.").format(action_name)
             if via_wmi:
-                text += "\n将核对 WMI 档位，若固件延迟生效，请在开机后检查显存。"
+                text += tr("\nThe app will check the WMI settings. If the firmware delays the change, verify VRAM after boot.")
         note.set_text(text)
 
     def change(*_):
@@ -130,9 +131,9 @@ def linux_widgets(prefs, callback):
         pos = boot.get_selected() - placeholder
         active = pos if 0 <= pos < len(menu.rows) else None
         target = menu.rows[active] if active is not None else None
-        boot.set_title(target.entry.label if target else "请选择启动项")
-        boot.set_subtitle("当前启动项" if target and target.current else "")
-        line = menu.rows[active].detail if active is not None else "仅显示已启用且可用的 UEFI 启动项"
+        boot.set_title(target.entry.label if target else tr("Choose a boot entry"))
+        boot.set_subtitle(tr("Current boot entry") if target and target.current else "")
+        line = menu.rows[active].detail if active is not None else tr("Only enabled and available UEFI entries are shown")
         detail.set_text(line)
         detail.set_tooltip_text(line)
         idx, poweroff = options[active] if active is not None else (0, False)
@@ -184,7 +185,8 @@ def linux(prefs):
 
 def windows(prefs):
     menu = prefs.menu
-    payload = {"entries": [{"title": row.title, "detail": row.detail, "size": size, "off": off}
+    payload = {"chinese": CHINESE,
+               "entries": [{"title": row.title, "detail": row.detail, "size": size, "off": off}
                            for row, (size, off) in zip(menu.rows, prefs.options)],
                "default": prefs.default if prefs.default is not None else -1,
                "sizes": menu.memory.labels, "current": menu.memory.subtitle,
@@ -195,5 +197,5 @@ def windows(prefs):
     answer = core.powershell(script, data=data, timeout=None)
     if answer is None:
         return None
-    core.require(isinstance(answer, dict), "未收到有效的界面选择。")
+    core.require(isinstance(answer, dict), tr("The window did not return a valid selection."))
     return prefs.choose(answer.get("entry"), answer.get("size"), answer.get("off"))

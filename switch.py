@@ -15,13 +15,14 @@ import time
 from dataclasses import dataclass
 
 sys.path.append(str(Path(__file__).resolve().parent))  # isolated launchers
+from ui_language import tr
 if sys.platform.startswith("linux"):
     if Path(__file__).resolve().with_name("px13_wmi.py").is_file():
         import px13_wmi
     else:
         from types import SimpleNamespace
         px13_wmi = SimpleNamespace(capability=lambda *args: SimpleNamespace(
-            candidate=False, ready=False, can_enroll=False, message="未安装可选的 WMI 扩展。"))
+            candidate=False, ready=False, can_enroll=False, message=tr("The optional WMI extension is not installed.")))
 
 EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 WMI_SIZE = 96 * 1024
@@ -38,7 +39,7 @@ def require(ok, why):
 
 def capacity(mib):
     if not mib:
-        return "自动"
+        return tr("Auto")
     return f"{mib // 1024} GiB" if mib % 1024 == 0 else f"{mib} MiB"
 
 
@@ -46,7 +47,7 @@ def targets(sizes):
     """Offer only unambiguous, positive capacities from the detected device."""
     values = list(sizes.values())
     result = sorted(v for v in set(values) if v > 0 and values.count(v) == 1)
-    require(result, "没有可明确识别的显存档位，请先查看当前显存。")
+    require(result, tr("No VRAM sizes could be identified. Check the current VRAM first."))
     return result
 
 
@@ -55,7 +56,7 @@ def guid(s):
 
 
 def u16(b):
-    require(b is not None and len(b) == 2, "UEFI 索引长度异常。")
+    require(b is not None and len(b) == 2, tr("Invalid UEFI index length."))
     return struct.unpack("<H", b)[0]
 
 
@@ -65,7 +66,7 @@ def bootkey(num):
 
 def order(fw):
     raw = fw.get("BootOrder")
-    require(raw and len(raw) % 2 == 0 and len(raw) < 2048, "无法确认现有 BootOrder。")
+    require(raw and len(raw) % 2 == 0 and len(raw) < 2048, tr("Could not verify BootOrder."))
     return list(struct.unpack(f"<{len(raw)//2}H", raw))
 
 
@@ -96,37 +97,37 @@ def size_table(text):
             continue
         index, value, unit = m.groups()
         n = int(index)
-        require(n not in result, "内核的 UMA 索引重复。")
+        require(n not in result, tr("The kernel reported duplicate UMA indices."))
         result[n] = int(value) * (1024 if unit.upper() == "G" else 1)
     return result
 
 
 def parse_asus(buf):
-    require(len(buf) >= 8, "ASUS ACPI 返回长度不足。")
+    require(len(buf) >= 8, tr("The ASUS ACPI response is too short."))
     status, current = struct.unpack_from("<II", buf)
     count = status & 0xFFFF
     require(status & 0x10000 and not status & 0x80000 and 2 <= count <= (len(buf)-6)//2,
-            "固件没有提供兼容的 VRAM 容量表。")
+            tr("The firmware did not provide a compatible VRAM size table."))
     unit = 512 if status & 0x20000 else 1
     codes = [struct.unpack_from("<H", buf, 6 + 2*i)[0] for i in range(1, count)]
-    require(all(codes) and len(codes) == len(set(codes)), "VRAM 选项无效。")
+    require(all(codes) and len(codes) == len(set(codes)), tr("Invalid VRAM option."))
     return current, {0: 0, **{v: v * unit for v in codes}}
 
 
 def memory_goal(cur, sizes, mb):
-    require(cur in sizes, "当前 UMA 档位不明，无法保证可回退。")
+    require(cur in sizes, tr("Unknown UMA setting. Rollback cannot be guaranteed."))
     choices = targets(sizes)
-    require(mb in choices, f"本机未列出唯一的 {capacity(mb)} 档位。可选 " +
-            "、".join(map(capacity, choices)) + "。请重新选择。")
+    require(mb in choices, tr("No unique {} option was found. Available sizes  ").format(capacity(mb)) +
+            tr(", ").join(map(capacity, choices)) + tr(". Select another size."))
     return next(n for n, size in sizes.items() if size == mb)
 
 
 def guard_entry(fw, plan):
     next_id = bootnext(fw)
     if next_id is not None:
-        raise Stop(f"已存在一次性启动计划 {bootkey(next_id)}，不会覆盖。")
+        raise Stop(tr("A one-time boot to {} is already scheduled and will be preserved.").format(bootkey(next_id)))
     require(fw.get(bootkey(plan.index)) == plan.record,
-            "启动项在预览后发生了变化。")
+            tr("The boot entry changed after the preview."))
 
 
 @dataclass(frozen=True)
@@ -141,7 +142,7 @@ def check_asus_write(mem, receipt, old, new, allow_pending, approved_mib):
     """Return True only when the approved transition still needs a post-boot check."""
     require(isinstance(receipt, AsusWrite) and receipt.result == 1 and
             receipt.before == old and receipt.requested == new,
-            "华硕写入响应或写入前档位不匹配")
+            tr("The ASUS write response or previous VRAM setting did not match"))
     provider = ((sys.platform == "win32" and isinstance(mem, AsusMemory)) or
                 (sys.platform.startswith("linux") and isinstance(mem, LinuxWmiMemory)
                  and WMI_SIZE in (old, new)))
@@ -151,40 +152,40 @@ def check_asus_write(mem, receipt, old, new, allow_pending, approved_mib):
         if attempt:
             time.sleep(0.25)
         observed, sizes = mem.probe()
-        require(sizes == receipt.sizes, "华硕显存档位表在写入后发生变化")
+        require(sizes == receipt.sizes, tr("The ASUS VRAM size table changed after the write"))
         if observed == new:
             return False
-        require(observed == old, f"意外的华硕显存读数 {observed}，原档位 {old}，目标 {new}")
+        require(observed == old, tr("Unexpected ASUS VRAM reading {} (previous {}, requested {})").format(observed, old, new))
     if can_defer and allow_pending:
         return True
-    hint = "。请在下次开机后核实" if can_defer else ""
-    raise Stop(f"华硕接口已返回成功，但仍读到 {receipt.sizes[old]} MiB，目标 {receipt.sizes[new]} MiB{hint}")
+    hint = tr(". Check VRAM after the next boot") if can_defer else ""
+    raise Stop(tr("ASUS reported success but still reads {} MiB, requested {} MiB{}").format(receipt.sizes[old], receipt.sizes[new], hint))
 
 
 def switch(fw, mem, plan, old, new, power_action, *, allow_pending=False,
            approved_mib=None, expected_sizes=None):
     """Apply the already checked plan. Roll back only values belonging to this transaction."""
-    require((plan is None) == (fw is None), "启动计划不完整。")
+    require((plan is None) == (fw is None), tr("Incomplete boot plan."))
     if plan:
         guard_entry(fw, plan)
         old_order = fw.get("BootOrder")
-        require(old_order, "无法确认原有的启动顺序。")
-        require(plan.index in boot_ids(fw), "目标已不在启动列表中。")
-    require(mem.current() == old, "显存设置已被其他程序更改。")
+        require(old_order, tr("Could not verify the original boot order."))
+        require(plan.index in boot_ids(fw), tr("The target is no longer in the boot list."))
+    require(mem.current() == old, tr("Another program changed the VRAM setting."))
     queued = changed = pending = False
     receipt = None
     try:
         if plan:
-            require(fw.get(bootkey(plan.index)) == plan.record, "启动项回读不一致。")
-            require(bootnext(fw) is None, "出现了其他 BootNext 请求。")
+            require(fw.get(bootkey(plan.index)) == plan.record, tr("Boot entry readback mismatch."))
+            require(bootnext(fw) is None, tr("Another BootNext request was detected."))
             queued = True
             fw.next(plan.index)
-            require(bootnext(fw) == plan.index, "BootNext 回读失败。")
-            require(fw.get("BootOrder") == old_order, "检测到启动顺序发生变化。")
+            require(bootnext(fw) == plan.index, tr("BootNext readback failed."))
+            require(fw.get("BootOrder") == old_order, tr("The boot order changed."))
         if expected_sizes is not None:
             require(mem.probe() == (old, expected_sizes) and
                     memory_goal(old, expected_sizes, approved_mib) == new,
-                    "显存设置或档位表在写入前发生了变化。")
+                    tr("The VRAM setting or size table changed before the write."))
         if old != new:
             # The Linux module accepts restore only after a successful DEVS.
             # In particular, a failed compare-before-set must never cause a write.
@@ -194,53 +195,53 @@ def switch(fw, mem, plan, old, new, power_action, *, allow_pending=False,
             if isinstance(mem, (AsusMemory, LinuxWmiMemory)):
                 pending = check_asus_write(mem, receipt, old, new, allow_pending, approved_mib)
             else:
-                require(mem.current() == new, "UMA 回读值不匹配。")
+                require(mem.current() == new, tr("UMA readback mismatch."))
         if expected_sizes is not None or isinstance(receipt, AsusWrite):
             last, sizes = mem.probe()
             require(sizes == (expected_sizes if expected_sizes is not None else receipt.sizes),
-                    "提交前显存档位表发生变化")
+                    tr("The VRAM size table changed before submission"))
         else:
             last = mem.current()
         require(last == new or (pending and last == old),
-                f"提交前显存设置不匹配，读到档位 {last}，目标 {new}")
+                tr("VRAM mismatch before submission (read setting {}, requested {})").format(last, new))
         if plan:
             require(bootnext(fw) == plan.index and fw.get(bootkey(plan.index)) == plan.record
                     and fw.get("BootOrder") == old_order,
-                    "提交前检测到启动目标变化。")
+                    tr("The boot target changed before submission."))
         if pending and last == old:
-            print(f"华硕接口返回成功，请在下次开机后核实 {capacity(approved_mib)} 是否生效。", flush=True)
+            print(tr("ASUS reported success. Verify that {} took effect after the next boot.").format(capacity(approved_mib)), flush=True)
         else:
-            print("设置已回读，正在提交电源请求。", flush=True)
+            print(tr("Settings verified. Submitting the power request."), flush=True)
         power_action()
     except BaseException as exc:
         errors = []
         if changed:
             try:
                 observed = mem.current()
-                require(observed in (old, new), "显存档位已被其他程序修改。")
+                require(observed in (old, new), tr("Another process changed the VRAM setting."))
                 # Even if the setter failed on readback it may have staged a pending value.
                 if expected_sizes is not None:
-                    require(mem.probe()[1] == expected_sizes, "档位表已改变，无法安全回退。")
+                    require(mem.probe()[1] == expected_sizes, tr("The size table changed. Cannot roll back safely."))
                 if isinstance(mem, LinuxWmiMemory):
                     mem.restore()
                 elif observed != old or isinstance(mem, AsusMemory):
                     mem.select(old)
-                require(mem.current() == old, "显存回退未确认。")
+                require(mem.current() == old, tr("Could not confirm VRAM rollback."))
             except Exception as err:
-                errors.append(f"显存回退异常 {err}")
+                errors.append(tr("VRAM rollback failed. {}").format(err))
         if queued:
             try:
                 if bootnext(fw) == plan.index:
                     fw.clear()
-                    require(bootnext(fw) is None, "BootNext 回退未确认。")
+                    require(bootnext(fw) is None, tr("Could not confirm BootNext rollback."))
             except Exception as err:
-                errors.append(f"BootNext 回退异常 {err}")
-        detail = "。".join(errors) if errors else "已检查回退，请在再次尝试前核对预览。"
+                errors.append(tr("BootNext rollback failed. {}").format(err))
+        detail = tr(". ").join(errors) if errors else tr("Rollback was checked. Review the preview before trying again.")
         if isinstance(mem, LinuxWmiMemory) and not changed:
-            detail = " ".join(errors) or "未收到显存写入确认，请先核实当前设置。"
+            detail = " ".join(errors) or tr("The VRAM write was not confirmed. Check the current setting first.")
         if changed and isinstance(mem, (AsusMemory, LinuxWmiMemory)):
-            detail += " 华硕接口无法单独核实下次开机的预留值。"
-        raise Stop(f"切换中止。{str(exc).rstrip('。')}。{detail}") from exc
+            detail += tr(" The ASUS interface cannot independently verify the reservation for the next boot.")
+        raise Stop(tr("Switch stopped. {}. {}").format(str(exc).rstrip('。.'), detail)) from exc
 
 # Windows. Only DSTS and DEVS for ASUS VRAM_MEM are used, never fan or power controls.
 def winapi():
@@ -287,11 +288,11 @@ class AsusMemory:
 
     def select(self, value):
         before, sizes = self.probe()
-        require(value in sizes, "固件没有提供该显存档位。")
+        require(value in sizes, tr("The firmware does not offer this VRAM size."))
         reply = self._request(value)
-        require(len(reply) >= 4, "华硕显存写入未返回完整状态码。")
+        require(len(reply) >= 4, tr("ASUS returned an incomplete status code for the VRAM write."))
         result = struct.unpack_from("<i", reply)[0]
-        require(result == 1, f"华硕固件没有接受显存请求，返回码 {result}。")
+        require(result == 1, tr("ASUS firmware rejected the VRAM request with code {}.").format(result))
         return AsusWrite(before, value, sizes, result)
 
 
@@ -305,7 +306,7 @@ def powershell(script, *, timeout=50, data=None):
                          "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);" + script],
                         input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    require(not cp.returncode, "Windows 操作失败。"+cp.stderr.decode("utf8", "replace")[:300])
+    require(not cp.returncode, tr("The Windows operation failed.")+cp.stderr.decode("utf8", "replace")[:300])
     return json.loads(cp.stdout.decode("utf-8-sig"))
 
 
@@ -367,12 +368,12 @@ class WinFirmware:
         raise winerr(err)
 
     def _put(self, key, data):
-        require(key == "BootNext", "不允许写这个 UEFI 变量。")
+        require(key == "BootNext", tr("Writing this UEFI variable is not allowed."))
         if not self.k.SetFirmwareEnvironmentVariableExW(key, self.guid, data or None, len(data), 7):
             raise winerr()
 
     def next(self, idx):
-        require(bootnext(self) is None, "出现其他 BootNext 请求。")
+        require(bootnext(self) is None, tr("A competing BootNext request was detected."))
         self._put("BootNext", struct.pack("<H", idx))
 
     def clear(self):
@@ -393,7 +394,7 @@ def binary(name):
         p = Path(parent) / name
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
-    raise Stop(f"没有找到 {name}，请先安装相应组件。")
+    raise Stop(tr("{} was not found. Install the required component first.").format(name))
 
 
 def find_amd(sysdir, *, status=False):
@@ -410,29 +411,29 @@ def find_amd(sysdir, *, status=False):
     if not eligible and not status and px13_wmi.capability(sysdir).candidate:
         eligible = [d for d in devices if read_text(d / "device").lower() == "0x1586"
                     and int(read_text(d / "mem_info_vram_total")) == WMI_SIZE * 2**20]
-    return exactly(eligible or (devices if status else []), "未找到唯一可调节预留显存的设备。")
+    return exactly(eligible or (devices if status else []), tr("Could not identify a single device with adjustable VRAM."))
 
 
 def linux_status(sysdir=Path("/sys")):
     """This diagnostic never opens a write interface or loads a driver."""
     dev = find_amd(sysdir, status=True)
     total = int(read_text(dev / "mem_info_vram_total"))
-    require(total > 0, "驱动返回的显存总量无效。")
-    lines = ["本次启动", f"驱动报告的专用显存总量    {total / 2**20:,.1f} MiB"]
+    require(total > 0, tr("The driver reported an invalid VRAM total."))
+    lines = [tr("Current boot"), tr("Dedicated VRAM reported by the driver    {:,.1f} MiB").format(total / 2 ** 20)]
     try:
         sizes = size_table(read_text(dev / "uma/carveout_options"))
         index = int(read_text(dev / "uma/carveout"))
         if total == WMI_SIZE * 2**20 and sizes.get(index) != WMI_SIZE:
-            lines.append("AMD 档位与 96 GiB 实际总量不符，请通过华硕 WMI 核实。")
+            lines.append(tr("The AMD setting does not match the actual 96 GiB total. Check with ASUS WMI."))
         elif sizes.get(index):
-            lines.append(f"驱动报告的 UMA 档位    {sizes[index]:,} MiB")
-        lines.append("驱动可选档位（AMD）    " + "、".join(map(capacity, targets(sizes))))
+            lines.append(tr("Reported UMA setting    {:,} MiB").format(sizes[index]))
+        lines.append(tr("Available sizes (AMD)    ") + tr(", ").join(map(capacity, targets(sizes))))
     except (OSError, ValueError, Stop):
-        lines.append("未取得 UMA 档位。请以上方本次启动的显存总量为准。")
+        lines.append(tr("No UMA setting reported. Use the VRAM total for this boot shown above."))
     state = px13_wmi.capability(sysdir)
     if state.candidate:
-        lines.append("华硕 WMI    " + state.message)
-    lines.append("只读检查，未加载设置模块，未修改设置。")
+        lines.append(tr("ASUS WMI    ") + state.message)
+    lines.append(tr("Read-only check. No module was loaded and no settings were changed."))
     return "\n".join(lines)
 
 
@@ -444,7 +445,7 @@ class LinuxMemory:
         self.options = dev / "uma/carveout_options"
         self.knob = dev / "uma/carveout"
         require((self.knob.is_file() and self.options.is_file()) or self.active_bytes() == WMI_SIZE * 2**20,
-                "内核或固件未开放 amdgpu UMA 接口。")
+                tr("The kernel or firmware does not expose the amdgpu UMA interface."))
 
     def current(self):
         return int(read_text(self.knob))
@@ -457,14 +458,14 @@ class LinuxMemory:
         return self.current(), size_table(raw)
 
     def select(self, idx):
-        require(idx in size_table(read_text(self.options)), "目标 UMA 档位已失效。")
+        require(idx in size_table(read_text(self.options)), tr("The selected UMA size is no longer available."))
         value = f"{idx}\n".encode("ascii")
         fd = os.open(self.knob, os.O_WRONLY | os.O_CLOEXEC)
         try:
-            require(os.write(fd, value) == len(value), "未完整写入 UMA 档位。")
+            require(os.write(fd, value) == len(value), tr("The UMA write was incomplete."))
         except OSError as exc:
             if exc.errno in (errno.EINVAL, errno.EOPNOTSUPP):
-                raise Stop("驱动或固件拒绝了所选显存档位。请检查当前显存。") from exc
+                raise Stop(tr("The driver or firmware rejected the selected VRAM size. Check the current setting.")) from exc
             raise
         finally:
             os.close(fd)
@@ -484,7 +485,7 @@ class LinuxOptions:
 def linux_options(mem, state=None):
     """AMDGPU may not know the active index after booting with a 96 GiB UMA."""
     active = mem.active_bytes()
-    require(active > 0, "驱动返回的显存总量无效。")
+    require(active > 0, tr("The driver reported an invalid VRAM total."))
     at_96 = active == WMI_SIZE * 2**20
     state = state or px13_wmi.capability()
     try:
@@ -498,12 +499,12 @@ def linux_options(mem, state=None):
     native = targets(table)
     wmi = WMI_SIZE not in table.values() and state.candidate
     if at_96 and WMI_SIZE not in native:
-        require(wmi, "本次显存为 96 GiB，无法通过 AMD 档位回退。" + state.message)
+        require(wmi, tr("This boot uses 96 GiB. The AMD interface cannot restore it.") + state.message)
         current = WMI_SIZE
     else:
         current = table.get(idx)
-        require(current in native, "无法确认当前显存档位。请先检查显存，未提交更改。")
-        require(active <= max(native) * 2**20, "驱动显存总量超出档位表，无法确认当前容量。")
+        require(current in native, tr("Could not verify the current VRAM size. Check VRAM before trying again. No changes were submitted."))
+        require(active <= max(native) * 2**20, tr("Reported VRAM exceeds the size table. Could not verify the current size."))
     wmi = wmi and current in px13_wmi.SIZES
     choices = sorted(set(native + [WMI_SIZE])) if wmi else native
     if wmi and at_96:
@@ -526,7 +527,7 @@ class LinuxWmiMemory:
     def select(self, target):
         current, sizes = self.probe()
         require(current == self.before and target in sizes and current != target
-                and WMI_SIZE in (current, target), "华硕显存状态已改变，拒绝写入。")
+                and WMI_SIZE in (current, target), tr("The ASUS VRAM state changed. Write canceled."))
         px13_wmi.send(f"{self.before} {target}")
         # A complete write means the module received ACPI integer 1.
         return AsusWrite(current, target, sizes, 1)
@@ -538,7 +539,7 @@ class LinuxWmiMemory:
 class LinuxFirmware:
     def __init__(self):
         self.dir = Path("/sys/firmware/efi/efivars")
-        require(self.dir.is_dir(), "当前没有 EFI 变量文件系统。")
+        require(self.dir.is_dir(), tr("The EFI variable filesystem is unavailable."))
         self.tool = binary("efibootmgr")
 
     def get(self, name):
@@ -546,11 +547,11 @@ class LinuxFirmware:
             data = (self.dir / f"{name}-{EFI_GLOBAL}").read_bytes()
         except FileNotFoundError:
             return None
-        require(len(data) > 4, "EFI 变量内容过短。")
+        require(len(data) > 4, tr("The EFI variable is too short."))
         return data[4:]  # efivarfs prefixes the EFI data with its 4-byte attribute mask.
 
     def next(self, idx):
-        require(bootnext(self) is None, "出现了其他 BootNext 请求。")
+        require(bootnext(self) is None, tr("Another BootNext request was detected."))
         subprocess.run([self.tool, "-n", f"{idx:04X}"], check=True, stdout=subprocess.DEVNULL)
 
     def clear(self):
@@ -558,14 +559,14 @@ class LinuxFirmware:
 
 
 def check_wmi():
-    require(sys.platform.startswith("linux"), "请在原生 Ubuntu 下检查 WMI。")
-    require(px13_wmi.capability().candidate, "未检测到匹配的 WMI 扩展。")
+    require(sys.platform.startswith("linux"), tr("Check WMI from a native Ubuntu session."))
+    require(px13_wmi.capability().candidate, tr("No matching WMI extension detected."))
     find_amd(Path("/sys"))
     with px13_wmi.loaded():
         current, table = px13_wmi.read_status()
-        print("华硕 WMI 当前档位", capacity(current))
-        print("实时档位", "、".join(map(capacity, targets(table))))
-    print("已卸载设置模块。未提交显存、启动项或电源请求。")
+        print(tr("Current ASUS WMI setting"), capacity(current))
+        print(tr("Live sizes"), tr(", ").join(map(capacity, targets(table))))
+    print(tr("Module unloaded. No VRAM, boot or power request was submitted."))
 
 
 def main():

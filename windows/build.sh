@@ -8,4 +8,4 @@ else
 fi
 "${compiler[@]}" -nologo -sdk:4.7.2 -warnaserror+ -optimize+ -platform:anycpu -target:winexe \
     -r:System.Windows.Forms -r:System.Drawing -r:System.Management \
-    -out:../UMA-Boot-Switch.exe Firmware.cs Selection.cs Window.cs
+    -resource:../LICENSE,LICENSE -out:../UMA-Boot-Switch.exe Ui.cs Firmware.cs Selection.cs Window.cs

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Build a local module-only signing identity. This never enrolls keys or loads modules."""
 import hashlib
 import json
