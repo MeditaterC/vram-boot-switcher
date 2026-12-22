@@ -1,0 +1,400 @@
+"""Simulated Linux worker, no real module, graphics, EFI or power operations."""
+from contextlib import ExitStack, contextmanager, redirect_stdout, redirect_stderr
+import hashlib
+import io
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_ubuntu as deb
+import bootmenu as bm
+import picker
+import px13_wmi as wmi
+import switch as core
+from test_choices import Amd, VALUES
+from test_switch import Firmware, PARTS
+
+
+class TransactionTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(redirect_stdout(io.StringIO()))
+        self.stack.enter_context(redirect_stderr(io.StringIO()))
+        self.gpu = Amd()
+        self.fw = Firmware()
+        self.fw.dir = Path("/fake/firmware")
+        self.before = self.fw.values.copy()
+        self.active = self.start = 512
+        self.events = []
+        self.deferred = False
+        self.options = {k:k for k in wmi.SIZES}
+
+        @contextmanager
+        def loaded():
+            self.events.append("load")
+            try:
+                yield
+            finally:
+                self.events.append("unload")
+
+        self.patch(sys, "platform", new="linux")
+        self.patch(core, "read_text", return_value="0x1586")
+        self.patch(core, "find_amd", return_value=Path("/fake/gpu"))
+        self.patch(bm, "partitions", return_value=PARTS)
+        self.patch(core, "LinuxMemory", return_value=self.gpu)
+        self.firmware = self.patch(core, "LinuxFirmware", return_value=self.fw)
+        self.patch(core, "binary", return_value="/fake/systemctl")
+        self.patch(core.os, "geteuid", return_value=0)
+        self.patch(core.os, "access", return_value=True)
+        self.patch(Path, "is_block_device", return_value=True)
+        self.patch(Path, "is_file", return_value=True)
+        self.patch(core.time, "sleep")
+        self.power = self.patch(core.subprocess, "run")
+        self.state = self.patch(wmi, "capability", return_value=wmi.Capability(True, True, "已登记"))
+        self.patch(wmi, "kmod", side_effect=AssertionError("real module access"))
+        self.load = self.patch(wmi, "loaded", side_effect=loaded)
+        self.read = self.patch(wmi, "read_status", side_effect=lambda:(self.active, self.options.copy()))
+        self.send = self.patch(wmi, "send", side_effect=self.write)
+
+    def patch(self, obj, key, **opts):
+        return self.stack.enter_context(patch.object(obj, key, **opts))
+
+    def write(self, message):
+        self.events.append(message)
+        if message == "restore":
+            self.active = self.start
+            return
+        old, goal = map(int, message.split())
+        self.assertEqual(old, self.active)
+        if not self.deferred:
+            self.active = goal
+
+    def no_change(self):
+        self.power.assert_not_called()
+        self.assertEqual(self.before, self.fw.values)
+        self.assertFalse(self.gpu.events)
+        self.send.assert_not_called()
+
+    def run_ui(self, target=98304, off=False, index=1, pending=True, save=None):
+        request = bm.scan()[0].request(index, target, off)
+        bm.execute(request, allow_pending=pending, before_power=save)
+        return True
+
+    def test_default_and_preview_do_not_load(self):
+        for ready in (False, True):
+            self.state.return_value = wmi.Capability(True, ready, "证书状态")
+            menu = bm.scan()[0]
+            self.assertEqual(menu.memory.choices, tuple(VALUES + [98304]))
+            self.assertEqual(menu.memory.allowed(98304), ready)
+            with patch.object(sys, "argv", ["switch.py"]):
+                self.assertEqual(core.main(), 0)
+            self.load.assert_not_called()
+            self.read.assert_not_called()
+            self.no_change()
+
+    def test_reboot_to_windows(self):
+        self.assertTrue(self.run_ui())
+        self.assertEqual(self.events, ["load", "512 98304", "unload"])
+        self.assertEqual(self.active, 98304)
+        self.assertEqual(core.bootnext(self.fw), 1)
+        self.assertEqual(self.fw.values["BootOrder"], self.before["BootOrder"])
+        self.assertFalse(self.gpu.events)
+        self.power.assert_called_once_with(["/fake/systemctl", "reboot"], check=True)
+
+    def test_poweroff_current_entry(self):
+        self.deferred = True
+        self.assertTrue(self.run_ui(off=True, index=2))
+        self.assertEqual(self.events, ["load", "512 98304", "unload"])
+        self.assertEqual(core.bootnext(self.fw), 2)
+        self.power.assert_called_once_with(["/fake/systemctl", "poweroff"], check=True)
+
+    def test_cancel_before_auth(self):
+        with patch.object(picker, "linux", return_value=None):
+            self.assertIsNone(picker.linux(bm.Preferences(bm.scan()[0])))
+        self.no_change()
+
+    def test_module_denied_before_bootnext(self):
+        self.load.side_effect = ValueError("MOK")
+        with self.assertRaisesRegex(ValueError, "MOK"):
+            self.run_ui()
+        self.no_change()
+
+    def test_inconsistent_active(self):
+        self.active = 1024
+        with self.assertRaisesRegex(core.Stop, "当前容量不同"):
+            self.run_ui()
+        self.no_change()
+        self.assertEqual(self.events, ["load", "unload"])
+
+    def test_changed_before_commit(self):
+        self.read.side_effect = [(512, self.options), (1024, self.options)]
+        with self.assertRaisesRegex(core.Stop, "其他程序更改"):
+            self.run_ui()
+        self.no_change()
+
+    def test_refusal_never_issues_another_write(self):
+        self.send.side_effect = ValueError("stale")
+        with self.assertRaisesRegex(core.Stop, "stale"):
+            self.run_ui()
+        self.send.assert_called_once_with("512 98304")
+        self.assertEqual(self.fw.values, self.before)
+        self.power.assert_not_called()
+
+    def test_rollback_after_power_failure(self):
+        self.power.side_effect = OSError("power request rejected")
+        with self.assertRaisesRegex(core.Stop, "power request rejected"):
+            self.run_ui(off=True)
+        self.assertEqual(self.events, ["load", "512 98304", "restore", "unload"])
+        self.assertEqual(self.active, 512)
+        self.assertEqual(self.fw.values, self.before)
+
+    def test_deferred_requires_consent(self):
+        self.deferred = True
+        with self.assertRaisesRegex(core.Stop, "仍读到"):
+            self.run_ui(pending=False)
+        self.assertEqual(self.events, ["load", "512 98304", "restore", "unload"])
+        self.power.assert_not_called()
+        self.assertEqual(self.fw.values, self.before)
+
+    def test_explicit_pending(self):
+        self.deferred = True
+        self.assertTrue(self.run_ui())
+        self.assertEqual(self.events, ["load", "512 98304", "unload"])
+        self.power.assert_called_once()
+
+    def test_unrelated_value_after_accepted(self):
+        def third_value(command):
+            self.active = 32768
+        self.send.side_effect = third_value
+        with self.assertRaisesRegex(core.Stop, "意外"):
+            self.run_ui()
+        self.send.assert_called_once()
+        self.power.assert_not_called()
+        self.assertEqual(self.fw.values, self.before)
+
+    def test_no_op_on_96(self):
+        self.gpu.active_bytes = lambda:98304 * 2**20
+        self.start = self.active = 98304
+        self.assertTrue(self.run_ui())
+        self.send.assert_not_called()
+        self.power.assert_called_once()
+
+    def test_96_unsupported_current_index(self):
+        self.gpu.active_bytes = lambda:98304 * 2**20
+        self.gpu.v = 99
+        self.start = self.active = 98304
+        self.assertEqual(bm.scan()[0].memory.current, 98304)
+        self.assertTrue(self.run_ui(target=512))
+        self.assertEqual(self.events, ["load", "98304 512", "unload"])
+        self.assertFalse(self.gpu.events)
+
+    def test_reverse_when_amd_hides_carveout(self):
+        self.gpu.active_bytes = lambda:98304 * 2**20
+        self.gpu.probe = Mock(side_effect=FileNotFoundError("no AMD control"))
+        self.start = self.active = 98304
+        self.assertEqual(bm.scan()[0].memory.choices, wmi.SIZES)
+        self.assertTrue(self.run_ui(target=65536))
+        self.assertEqual(self.events, ["load", "98304 65536", "unload"])
+
+    def test_untrusted_96_cannot_fall_back_to_amd(self):
+        self.state.return_value = wmi.Capability(False, False, "wrong BIOS")
+        self.gpu.active_bytes = lambda:98304 * 2**20
+        with self.assertRaisesRegex(core.Stop, "显存档位不可用"):
+            self.run_ui(target=512)
+        self.no_change()
+
+    def test_existing_bootnext_stays_intact(self):
+        self.fw.next(11)
+        self.before = self.fw.values.copy()
+        with self.assertRaisesRegex(core.Stop, "一次性启动计划"):
+            self.run_ui()
+        self.assertEqual(self.events, [])
+        self.no_change()
+
+    def test_amd_native_96_stays_native(self):
+        self.gpu.table[10] = 98304
+        self.assertIsNone(bm.scan()[0].memory.wmi)
+        self.assertTrue(self.run_ui())
+        self.assertEqual(self.gpu.events, [10])
+        self.load.assert_not_called()
+        self.send.assert_not_called()
+
+    def test_only_check_mode(self):
+        for flag in ("--apply", "--allow-pending", "--poweroff", "--boot=0002", "--status", "--target-mib=98304"):
+            with patch.object(sys, "argv", ["switch.py","--check-wmi",flag]):
+                self.assertEqual(core.main(), 2)
+        self.load.assert_not_called()
+        with patch.object(sys, "argv", ["switch.py","--check-wmi"]):
+            self.assertEqual(core.main(), 0)
+        self.read.assert_called_once()
+        self.assertEqual(self.events, ["load", "unload"])
+        self.no_change()
+        self.firmware.assert_not_called()
+
+
+def signature_list(der):
+    return struct.pack("<16sIII", wmi.X509, 44+len(der), 0, 16+len(der)) + bytes(16) + der
+
+
+def mock_identity(stack, root):
+    """Use a synthetic certificate and module in a temporary directory, never on the host."""
+    signed = root / "artifacts"
+    signed.mkdir()
+    cert = b"mock certificate for EFI list parsing"
+    module = b"mock module for digest comparison"
+    (signed / "PX13-UMA.der").write_bytes(cert)
+    (signed / (wmi.MODULE + ".ko")).write_bytes(module)
+    stack.enter_context(patch.object(wmi, "FILES", signed))
+    stack.enter_context(patch.object(wmi, "CERT_SHA256", hashlib.sha256(cert).hexdigest()))
+    stack.enter_context(patch.object(wmi, "MODULE_SHA256", hashlib.sha256(module).hexdigest()))
+    return cert
+
+
+class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.tmp = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.der = mock_identity(self.stack, self.tmp)
+        self.efi = self.tmp / "firmware/efi/efivars"
+        self.efi.mkdir(parents=True)
+        self.secure = self.efi / ("SecureBoot-" + wmi.EFI)
+        self.secure.write_bytes(bytes(4) + b"\x01")
+        (self.efi / ("SetupMode-" + wmi.EFI)).write_bytes(bytes(5))
+        self.keys = self.efi / ("MokListRT-" + wmi.SHIM)
+        self.keys.write_bytes(bytes(4) + signature_list(self.der))
+        self.lockdown = self.tmp / "kernel/security/lockdown"
+        self.lockdown.parent.mkdir(parents=True)
+        self.lockdown.write_text("none [integrity] confidentiality")
+        self.device = self.stack.enter_context(patch.object(wmi, "check_device"))
+        self.kernel = self.stack.enter_context(patch.object(wmi.platform, "release", return_value=wmi.KERNEL))
+        self.kmod = self.stack.enter_context(patch.object(wmi, "kmod"))
+        self.kmod.return_value = Mock(returncode=0, stderr="")
+        self.stack.enter_context(patch.object(wmi, "CONTROL", self.tmp / "kernel" / wmi.MODULE))
+        self.stack.enter_context(patch.object(wmi, "SYS", self.tmp))
+
+    def test_signature_lists(self):
+        other = signature_list(self.der + b"X")
+        data = signature_list(self.der)
+        self.assertTrue(wmi.enrolled(other + data, self.der))
+        self.assertFalse(wmi.enrolled(other, self.der))
+        self.assertFalse(wmi.enrolled(data + data, self.der))
+        for broken in [bytes(28), data[:-1], data + b"\x00", data[:20]]:
+            with self.assertRaises(ValueError):
+                wmi.enrolled(broken, self.der)
+
+    def test_certificate_and_guards(self):
+        self.assertTrue(wmi.capability(self.tmp).ready)
+        self.keys.write_bytes(bytes(4)+signature_list(b"old query"))
+        state = wmi.capability(self.tmp)
+        self.assertTrue(state.candidate and not state.ready)
+        self.assertIn("登记", state.message)
+        (self.efi / ("MokNew-" + wmi.SHIM)).touch()
+        self.assertIn("待确认", wmi.capability(self.tmp).message)
+        self.secure.write_bytes(bytes(5))
+        self.assertIn("Secure Boot", wmi.capability(self.tmp).message)
+        self.device.side_effect = ValueError("wrong BIOS")
+        self.assertFalse(wmi.capability(self.tmp).candidate)
+        self.kmod.assert_not_called()
+
+    def test_bad_artifact(self):
+        with patch.object(wmi, "MODULE_SHA256", "0"*64):
+            self.assertFalse(wmi.capability(self.tmp).candidate)
+        with patch.object(wmi, "CERT_SHA256", "0"*64):
+            self.assertFalse(wmi.capability(self.tmp).candidate)
+        self.kmod.assert_not_called()
+
+    def test_different_kernel_blocks_96(self):
+        self.kernel.return_value = "7.0.0-49-generic"
+        state = wmi.capability(self.tmp)
+        self.assertTrue(state.candidate)
+        self.assertFalse(state.ready)
+        self.assertIn(wmi.KERNEL, state.message)
+        self.kmod.assert_not_called()
+
+    def test_runtime_file_ownership(self):
+        with self.assertRaisesRegex(ValueError, "安装"):
+            wmi.trusted_install()
+        self.kmod.assert_not_called()
+
+    def test_no_module_access_if_untrusted(self):
+        with patch.object(wmi.os, "geteuid", return_value=0), \
+             patch.object(wmi, "capability", return_value=wmi.Capability(True, False, "未登记")):
+            with self.assertRaisesRegex(ValueError, "未登记"):
+                with wmi.loaded():
+                    self.fail()
+        self.kmod.assert_not_called()
+
+    def trust(self):
+        self.stack.enter_context(patch.object(wmi.os, "geteuid", return_value=0))
+        self.stack.enter_context(patch.object(wmi, "trusted_install"))
+        self.stack.enter_context(patch.object(wmi, "capability", return_value=wmi.Capability(True, True, "")))
+        self.module = self.tmp / "module" / wmi.MODULE
+
+    def test_foreign_or_failed_load_never_unloads(self):
+        self.trust()
+        self.kmod.return_value = Mock(returncode=1, stderr="rejected")
+        with self.assertRaisesRegex(ValueError, "rejected"):
+            with wmi.loaded():
+                self.fail()
+        self.kmod.assert_called_once()
+        self.module.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "已加载"):
+            with wmi.loaded():
+                self.fail()
+        self.kmod.assert_called_once()
+
+    def test_owned_load_always_unloads_on_exception(self):
+        self.trust()
+        def emulate(cmd, arg):
+            if cmd == "/usr/sbin/insmod":
+                self.module.mkdir(parents=True)
+                (self.module / "version").write_text("1.2.0\n")
+                wmi.CONTROL.mkdir()
+                (wmi.CONTROL / "status").touch()
+                (wmi.CONTROL / "request").touch()
+            else:
+                self.assertEqual((cmd, arg), ("/usr/sbin/rmmod", wmi.MODULE))
+                self.module.rename(self.tmp/"unloaded")
+                wmi.CONTROL.rename(self.tmp/"removed")
+            return Mock(returncode=0, stderr="")
+        self.kmod.side_effect = emulate
+        with self.assertRaisesRegex(ValueError, "stop"):
+            with wmi.loaded():
+                self.assertTrue(wmi.CONTROL.exists())
+                raise ValueError("stop")
+        self.assertEqual(self.kmod.call_count, 2)
+        self.assertFalse(wmi.CONTROL.exists())
+
+    def test_sysfs_mib_protocol(self):
+        wmi.CONTROL.mkdir()
+        status = wmi.CONTROL / "status"
+        table = " ".join(map(str, wmi.SIZES))
+        for line in ["", "auto "+table, "1 "+table, "512 "+table+" 98304", "512 "+table[:-6]]:
+            status.write_text(line)
+            with self.assertRaises(ValueError):
+                wmi.read_status()
+        status.write_text("512 "+table+"\n")
+        (wmi.CONTROL / "request").touch()
+        receipt = core.LinuxWmiMemory(512).select(98304)
+        self.assertEqual(receipt.requested, 98304)
+        self.assertEqual((wmi.CONTROL / "request").read_bytes(), b"512 98304\n")
+
+    def test_package_has_no_install_hooks_or_autoload(self):
+        self.assertNotIn(b"postinst", deb.CONTROL)
+        self.assertNotIn(b"preinst", deb.CONTROL)
+        for path in deb.DATA:
+            self.assertTrue(path.startswith(("usr/lib/px13-uma-switch/", "usr/share/")))
+            self.assertFalse(path.endswith((".pem", ".key", ".priv", ".service")))
+        self.assertEqual([p for p in deb.DATA if p.endswith(".ko")],
+                         ["usr/lib/px13-uma-switch/wmi/signed/px13_wmi_uma.ko"])
+
+
+if __name__ == "__main__":
+    unittest.main()

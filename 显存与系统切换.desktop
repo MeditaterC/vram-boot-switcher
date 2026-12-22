@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=显存与系统切换
+Name[en]=VRAM and Boot Selector
+Name[zh_CN]=显存与系统切换
+Comment=选择下一次启动项、预留显存和电源操作
+Keywords=Boot;UEFI;UMA;VRAM;显存;启动;关机;重启;
+Icon=system-reboot
+Exec=/usr/bin/python3 -I -S -B -X utf8 /usr/lib/uma-boot-switch/launcher.py
+Terminal=false
+StartupNotify=false
+Categories=System;
+Actions=CheckMemory;
+
+[Desktop Action CheckMemory]
+Name=只读检查当前显存
+Name[en]=Check current VRAM
+Name[zh_CN]=只读检查当前显存
+Exec=/usr/bin/python3 -I -S -B -X utf8 /usr/lib/uma-boot-switch/launcher.py --status

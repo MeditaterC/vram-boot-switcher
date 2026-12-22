@@ -1,0 +1,99 @@
+"""Exercise native widgets without sending any requests or displaying a desktop window."""
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.append(str(Path(__file__).resolve().parent))
+import picker
+import bootmenu as bm
+import switch as core
+import px13_wmi as wmi
+
+
+def widgets(widget):
+    yield widget
+    node = widget.get_first_child()
+    while node:
+        yield from widgets(node)
+        node = node.get_next_sibling()
+
+
+def verify(state, root, *, gpu=True, current=1, pending=None):
+    mem = (bm.Memory(512, wmi.SIZES if state else wmi.SIZES[:-1], "amd", state) if gpu else bm.Memory())
+    rows = [bm.Destination(core.Plan(n, bytes([n])), bm.Entry(title, "loader <&>"), n == current)
+            for n, title in enumerate(("Windows Boot Manager", "Ubuntu", "Fedora & rescue <test>"))]
+    menu = bm.Menu(rows, mem, (0, 1, 2), pending)
+    prefs = bm.Preferences(menu, root / "test.json")
+    result = []
+    window, _, (boot, size, off, go, cancel, register, note) = picker.linux_widgets(prefs, result.append)
+    try:
+        from gi.repository import Gtk, GLib
+        window.present()
+        def verify_label(pos):
+            while GLib.MainContext.default().iteration(False):
+                pass
+            labels = [w.get_text() for w in widgets(boot) if isinstance(w, Gtk.Label) and w.get_mapped()]
+            assert rows[pos].entry.label in labels and core.bootkey(rows[pos].plan.index) in labels, labels
+        if current is not None:
+            verify_label(current)
+        assert window.get_title() == "显存与系统切换"
+        assert window.get_default_widget() == cancel
+        assert all("PX13" not in str(getattr(w, "get_label", lambda: "")()) for w in widgets(window))
+        assert go.get_sensitive() == (current is not None and pending is None)
+        assert boot.get_selected() == (current or 0)
+        assert not off.get_active() and go.get_label() == "授权并重启"
+        if pending is not None:
+            go.emit("clicked")
+            assert not result and "Boot0004" in note.get_text()
+            return
+        if current is None:
+            boot.set_selected(3)
+            go.emit("clicked")
+            assert result == [menu.request(2, 0, False)]
+            return
+        assert size.get_sensitive() == gpu and size.get_selected() == 0
+        assert size.get_model().get_n_items() == len(mem.values)
+        if state:
+            size.set_selected(9)
+            assert size.get_selected_item().get_string() == "96 GiB · WMI"
+            assert go.get_sensitive() == state.ready
+            register.emit("clicked")
+            assert result == ([picker.ENROLL_MOK] if state.can_enroll else [])
+            result.clear()
+            go.emit("clicked")
+            assert result == ([menu.request(1, 98304, False)] if state.ready else [])
+            result.clear()
+        if gpu:
+            size.set_selected(8)
+        off.set_active(True)
+        assert go.get_label() == "授权并关机"
+        boot.set_selected(2)
+        verify_label(2)
+        assert not off.get_active() and size.get_selected() == 0 and go.get_sensitive()
+        boot.set_selected(0)
+        verify_label(0)
+        boot.set_selected(1)
+        verify_label(1)
+        assert off.get_active() and size.get_selected() == (8 if gpu else 0)
+        go.emit("clicked")
+        assert result == [menu.request(1, 65536 if gpu else 0, True)]
+        cancel.emit("clicked")
+        assert result[-1] is None
+        if state and state.ready:
+            prefs.remember(result[0])
+            new = bm.Preferences(menu, prefs.path)
+            assert new.default == 1 and new.options[1] == (8, True)
+            prefs.path.unlink()
+    finally:
+        window.destroy()
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    for status in [wmi.Capability(True, False, "需登记公钥。", True),
+                   wmi.Capability(True, False, "待确认。"),
+                   wmi.Capability(True, True, "已登记。"), None]:
+        verify(status, Path(tmp))
+    verify(None, Path(tmp), gpu=False)
+    verify(None, Path(tmp), current=None)
+    verify(None, Path(tmp), pending=4)
+print("GTK OK, 7 configurations")
