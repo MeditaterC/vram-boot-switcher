@@ -13,7 +13,10 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(Path(__file__).resolve().parent), str(ROOT), str(ROOT / "linux")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 import build_ubuntu as deb
 import launcher as ui
 import switch as m
@@ -201,7 +204,7 @@ class TestClick(unittest.TestCase):
 class TestArtifacts(unittest.TestCase):
     def test_launchers(self):
         ini = configparser.ConfigParser(interpolation=None)
-        ini.read(deb.ROOT / "显存与系统切换-扩展.desktop", encoding="utf-8")
+        ini.read(deb.ROOT / "linux/显存与系统切换-扩展.desktop", encoding="utf-8")
         command = shlex.split(ini["Desktop Entry"]["Exec"])
         self.assertEqual(shlex.split(ini["Desktop Action CheckMemory"]["Exec"]), command + ["--status"])
         self.assertEqual(command[-1], ui.LINUX_APP)

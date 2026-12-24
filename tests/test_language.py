@@ -3,12 +3,16 @@ import ast
 from configparser import ConfigParser
 from pathlib import Path
 import string
+import sys
 import unittest
 
+ROOT = Path(__file__).resolve().parents[1]
+LINUX = ROOT / "linux"
+for _p in (str(ROOT), str(LINUX)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 import ui_language as ui
-
-
-ROOT = Path(__file__).resolve().parent
 
 
 class LanguageTests(unittest.TestCase):
@@ -35,7 +39,7 @@ class LanguageTests(unittest.TestCase):
     def test_messages(self):
         used = set()
         for filename in ("picker", "launcher", "bootmenu", "switch", "px13_wmi", "mok_enroll"):
-            tree = ast.parse((ROOT / (filename + ".py")).read_text())
+            tree = ast.parse((LINUX / (filename + ".py")).read_text())
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr":
                     used.add(ast.literal_eval(node.args[0]))
@@ -48,7 +52,7 @@ class LanguageTests(unittest.TestCase):
             self.assertEqual(placeholders(en), placeholders(zh), en)
 
     def test_launchers(self):
-        for path in ROOT.glob("*.desktop"):
+        for path in LINUX.glob("*.desktop"):
             parser = ConfigParser(interpolation=None)
             parser.read(path, encoding="utf-8")
             for section in parser.values():
@@ -59,9 +63,9 @@ class LanguageTests(unittest.TestCase):
 
     def test_module_name_in_both_languages(self):
         parser = ConfigParser(interpolation=None)
-        parser.read(ROOT / "显存与系统切换-扩展.desktop", encoding="utf-8")
+        parser.read(LINUX / "显存与系统切换-扩展.desktop", encoding="utf-8")
         action = parser["Desktop Action EnrollMOK"]
         self.assertEqual(ui.ZH_CN.get("ASUS WMI and MOK"), "华硕 WMI 与 MOK")
         self.assertEqual(action["Name"], "Set up ASUS WMI and MOK")
         self.assertEqual(action["Name[zh_CN]"], "设置华硕 WMI 与 MOK")
-        self.assertIn('tr("ASUS WMI and MOK")', (ROOT / "picker.py").read_text())
+        self.assertIn('tr("ASUS WMI and MOK")', (LINUX / "picker.py").read_text())

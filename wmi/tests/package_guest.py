@@ -24,7 +24,8 @@ def guest_files(add, package):
                      "wmi/Kbuild", "wmi/px13_wmi_uma.c", "wmi/px13_uma.h"]:
             path = "usr/lib/uma-boot-switch-asus/" + name
             data = tar.extractfile("./" + path).read()
-            if data != (HERE.parents[1] / name).read_bytes():
+            src = HERE.parents[1] / (name if name.startswith("wmi/") else "linux/" + name)
+            if data != src.read_bytes():
                 raise ValueError("包内文件与当前版本不符 " + name)
             provide(path, data)
 

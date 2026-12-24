@@ -10,9 +10,13 @@ import platform
 import stat
 import struct
 import subprocess
+import sys
 import uuid
 
 from ui_language import tr
+_HERE = Path(__file__).resolve().parent
+if not (_HERE / "wmi").is_dir() and (_HERE.parent / "wmi").is_dir():
+    sys.path.append(str(_HERE.parent))
 from wmi import identity
 
 KERNEL = identity.KERNEL

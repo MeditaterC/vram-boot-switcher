@@ -9,7 +9,10 @@ import unittest
 from unittest.mock import patch, Mock
 import uuid
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(Path(__file__).resolve().parent), str(ROOT), str(ROOT / "linux")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from ui_language import CHINESE
 import switch as m
 import bootmenu as b

@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix="px13-gtk-") as tmp:
                     break
                 time.sleep(0.02)
             for lang, preferred in (("C.UTF-8", ""), ("zh_CN.UTF-8", ""), ("zh_CN.UTF-8", "zh_TW:zh_CN")):
-                subprocess.run(["/usr/bin/python3", "-I", "-S", "-B", str(root / "check_gtk.py")],
+                subprocess.run(["/usr/bin/python3", "-I", "-S", "-B", str(root / "tests" / "check_gtk.py")],
                                cwd=tmp, env=dict(env, LANG=lang, LANGUAGE=preferred), timeout=15, check=True)
         finally:
             server.terminate()

@@ -42,11 +42,11 @@ sudo apt install ./uma-boot-switch_1.5.1-1_all.deb
 
 ```bash
 # Read-only Linux checks (writes require both --boot and --apply)
-python3 -I -S -B switch.py
-python3 -I -S -B switch.py --status
+python3 -I -S -B linux/switch.py
+python3 -I -S -B linux/switch.py --status
 
 # Build packages & run tests (as a regular user from repo root)
-python3 -I -B build_ubuntu.py              # Generic .deb (add --with-wmi for both)
+python3 -I -B linux/build_ubuntu.py        # Generic .deb (add --with-wmi for both)
 bash windows/build.sh                      # Standalone Windows EXE (requires Mono, Pillow, rsvg-convert, mingw-w64 windres)
 python3 -B -m unittest -q                  # Python & packaging tests
 python3 -I -B windows/test.py              # Windows logic tests (add --gui under xvfb-run for WinForms)

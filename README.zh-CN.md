@@ -42,11 +42,11 @@ sudo apt install ./uma-boot-switch_1.5.1-1_all.deb
 
 ```bash
 # Linux 只读检查（写入操作需同时指定 --boot 与 --apply）
-python3 -I -S -B switch.py
-python3 -I -S -B switch.py --status
+python3 -I -S -B linux/switch.py
+python3 -I -S -B linux/switch.py --status
 
 # 在仓库根目录以普通用户构建与测试
-python3 -I -B build_ubuntu.py              # 构建通用 DEB（加 --with-wmi 同时构建扩展版）
+python3 -I -B linux/build_ubuntu.py        # 构建通用 DEB（加 --with-wmi 同时构建扩展版）
 bash windows/build.sh                      # 构建 Windows 单文件 EXE（需 Mono、Pillow、rsvg-convert、mingw-w64 windres）
 python3 -B -m unittest -q                  # 运行 Python 与打包测试
 python3 -I -B windows/test.py              # 运行 Windows 逻辑测试（加 --gui 并配合 xvfb-run 可测 WinForms）

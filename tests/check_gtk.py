@@ -3,7 +3,10 @@ from pathlib import Path
 import sys
 import tempfile
 
-sys.path.append(str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(ROOT), str(ROOT / "linux")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 import os
 import picker
 import bootmenu as bm

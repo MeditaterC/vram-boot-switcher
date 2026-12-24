@@ -7,21 +7,23 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 import tarfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "uma-boot-switch-asus_1.5.1-1_amd64.deb"
 GENERIC = ROOT / "uma-boot-switch_1.5.1-1_all.deb"
 EPOCH = 1767225600
 COMMON = ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
 # Explicit list: never package a local module, signing identity, log or build directory.
-WMI = ("px13_wmi.py", "mok_enroll.py", "wmi/identity.py", "wmi/verify.py", "wmi/sign_once.py",
-       "wmi/px13_uma.h", "wmi/px13_wmi_uma.c", "wmi/Kbuild")
-DATA = {"usr/lib/uma-boot-switch-asus/" + name: name for name in COMMON + WMI}
+WMI_APP = ("px13_wmi.py", "mok_enroll.py")
+WMI_MOD = ("wmi/identity.py", "wmi/verify.py", "wmi/sign_once.py",
+           "wmi/px13_uma.h", "wmi/px13_wmi_uma.c", "wmi/Kbuild")
+DATA = {"usr/lib/uma-boot-switch-asus/" + name: "linux/" + name for name in COMMON + WMI_APP}
+DATA.update({"usr/lib/uma-boot-switch-asus/" + name: name for name in WMI_MOD})
 DATA.update({
     "usr/share/doc/uma-boot-switch-asus/copyright": "LICENSE",
     "usr/share/doc/uma-boot-switch-asus/WMI-COPYING": "wmi/COPYING",
     "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.md": "ASUS-WMI.md",
     "usr/share/doc/uma-boot-switch-asus/安装与验证.md": "安装与验证.md",
-    "usr/share/applications/uma-boot-switch-asus.desktop": "显存与系统切换-扩展.desktop",
+    "usr/share/applications/uma-boot-switch-asus.desktop": "linux/显存与系统切换-扩展.desktop",
 })
 for shot in ("wmi-prepare.png", "wmi-prepare-en.png", "wmi-enroll.png", "wmi-enroll-en.png"):
     DATA["usr/share/doc/uma-boot-switch-asus/docs/" + shot] = "docs/" + shot
@@ -43,9 +45,9 @@ Description: VRAM and Boot Switcher with ASUS-specific WMI support
 
 
 GENERIC_DATA = {
-    "usr/lib/uma-boot-switch/" + name: name for name in COMMON
+    "usr/lib/uma-boot-switch/" + name: "linux/" + name for name in COMMON
 }
-GENERIC_DATA["usr/share/applications/uma-boot-switch.desktop"] = "显存与系统切换.desktop"
+GENERIC_DATA["usr/share/applications/uma-boot-switch.desktop"] = "linux/显存与系统切换.desktop"
 GENERIC_DATA["usr/share/doc/uma-boot-switch/copyright"] = "LICENSE"
 GENERIC_DATA.update({
     "usr/share/doc/uma-boot-switch/" + name: name
