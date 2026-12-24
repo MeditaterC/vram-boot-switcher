@@ -12,6 +12,7 @@ STATE = Path("/var/lib/uma-boot-switch-asus")
 SOURCES = ("Kbuild", "px13_uma.h", "px13_wmi_uma.c")
 KERNEL = platform.release()
 MODULE = "px13_wmi_uma"
+VERSION = "1.5.0"
 CERT = "PX13-UMA.der"
 NAME = MODULE + ".ko"
 

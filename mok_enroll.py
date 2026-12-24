@@ -23,7 +23,7 @@ PYTHON = ["/usr/bin/python3", "-I", "-S", "-B", "-X", "utf8", "-X", UI_OPTION]
 TERMINAL = ["/usr/bin/ptyxis", "--standalone", tr("--title=Enroll MOK certificate"), "--",
             *PYTHON, str(APP), "--terminal"]
 
-PREPARE = ["/usr/bin/ptyxis", "--standalone", "--title=ASUS WMI", "--",
+PREPARE = ["/usr/bin/ptyxis", "--standalone", tr("--title=Prepare ASUS WMI module"), "--",
            *PYTHON, str(APP), "--prepare-terminal"]
 
 
@@ -45,7 +45,7 @@ def prepare():
                     tr("Install the matching kernel headers first. Run sudo apt install linux-headers-{}").format(wmi.KERNEL))
         subprocess.run([*PYTHON, str(HERE / "wmi/sign_once.py")], env=ENV, cwd="/", check=True)
         wmi.trusted_install()
-        print(tr("ASUS WMI is ready for enrollment. Reopen the app and verify the certificate before enrolling it."))
+        print(tr("The ASUS WMI module is built and signed. Reopen the app and verify the certificate fingerprint before enrollment."))
         print("SHA-256 ", wmi.manifest()["certificate"], flush=True)
 
 

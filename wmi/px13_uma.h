@@ -14,9 +14,9 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 #endif
 
-/* BIOS HN7306EA.314, ATKD.WMNB DSTS. All fields are little-endian words. */
-#define PX13_MAX_ENTRIES 10U /* includes the Auto entry */
+/* ASUS ATKD.WMNB DSTS. A six-byte header followed by 16-bit entries. */
 #define PX13_MAX_BYTES   64U
+#define PX13_MAX_ENTRIES ((PX13_MAX_BYTES - 6U) / 2U) /* includes Auto */
 #define PX13_UNIT_MIB    512U
 #define PX13_LIMIT_MIB   98304U
 

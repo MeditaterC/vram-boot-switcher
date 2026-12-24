@@ -29,7 +29,10 @@ PROFILES = {
     "auto": ("314", 9),
     "reverse": ("314", 10),
     "stale": ("314", 11),
-    "mismatch": ("315", 0),
+    "other": ("TEST.REV", 0),
+    "wronguid": ("TEST.REV", 12),
+    "subset": ("TEST.REV", 13),
+    "swap": ("TEST.REV", 14),
 }
 
 
@@ -78,15 +81,20 @@ def initramfs(release, module, package):
 
 def guest_args(root, scratch, release, profile):
     bios, fault = PROFILES[profile]
+    other = bios == "TEST.REV"
+    vendor = "Example" if other else "ASUS"
+    version = bios if other else "HN7306EA." + bios
+    product = "Example notebook" if other else "ProArt PX13 HN7306EA"
+    board = "Example board" if other else "HN7306EA"
     return [
         root / "usr/bin/qemu-system-x86_64",
         "-no-user-config", "-nodefaults", "-machine", "pc,accel=tcg", "-cpu", "max",
         "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
         "-nic", "none", "-no-reboot", "-serial", "stdio",
         "-L", root / "usr/share/qemu", "-bios", root / "usr/share/seabios/bios-256k.bin",
-        "-smbios", f"type=0,vendor=TEST,version=HN7306EA.{bios}",
-        "-smbios", f"type=1,manufacturer=ASUS,product=ProArt PX13 HN7306EA,version=PX13-TEST,sku={profile}",
-        "-smbios", "type=2,manufacturer=ASUS,product=HN7306EA",
+        "-smbios", f"type=0,vendor=TEST,version={version}",
+        "-smbios", f"type=1,manufacturer={vendor},product={product},version=PX13-TEST,sku={profile}",
+        "-smbios", f"type=2,manufacturer={vendor},product={board}",
         "-acpitable", "file=" + str(scratch / f"px13_mock_{fault}.aml"),
         "-kernel", root / ("boot/vmlinuz-" + release),
         "-initrd", scratch / "guest.cpio.gz",
@@ -137,9 +145,16 @@ def main():
     source.add_argument("--package", type=Path, help="Test the packaged transaction against the guest module")
     parser.add_argument("--release", default=platform.release())
     parser.add_argument("--debs", type=Path, default=CACHE)
+    parser.add_argument("--profile", choices=sorted(PROFILES), help="Test a single simulated device")
     parser.add_argument("--prepare-only", action="store_true",
                         help="Only verify the test archive and guest shell syntax")
     args = parser.parse_args()
+    if args.profile:
+        if args.package:
+            parser.error("--profile tests the module only")
+        selected = PROFILES[args.profile]
+        PROFILES.clear()
+        PROFILES[args.profile] = selected
     if os.geteuid() == 0:
         sys.exit("请用普通用户运行，不要使用 sudo。")
     if args.release != platform.release():
@@ -180,7 +195,10 @@ def main():
             raise ValueError("测试固件场景标记不匹配")
         for fault in sorted({item[1] for item in PROFILES.values()}):
             asl = scratch / f"px13_mock_{fault}.asl"
-            asl.write_text(mock.replace(marker, f"Name (FTYP, {fault})"))
+            code = mock.replace(marker, f"Name (FTYP, {fault})")
+            if fault == 12:
+                code = code.replace('Name (_UID, "ATK")', 'Name (_UID, "OTHER")')
+            asl.write_text(code)
             subprocess.run([root / "usr/bin/iasl", asl.name], cwd=scratch, env=env, check=True)
         for profile in PROFILES:
             boot(root, scratch, env, args.release, profile)

@@ -13,6 +13,15 @@ TITLE = tr("VRAM & Boot Switcher")
 ENROLL_MOK = object()
 
 
+def size_labels(mem):
+    sizes = mem.labels
+    if not mem.choices:
+        sizes[0] = tr("Unavailable")
+    elif mem.current is not None:
+        sizes[0] += " · " + core.capacity(mem.current)
+    return sizes
+
+
 def linux_widgets(prefs, callback):
     system_packages = "/usr/lib/python3/dist-packages"
     if system_packages not in sys.path:
@@ -22,111 +31,165 @@ def linux_widgets(prefs, callback):
     gi.require_version("Adw", "1")
     from gi.repository import Adw, Gtk, GLib, Gdk, Pango
 
+    # Associate Wayland windows with the installed launcher. Both editions share the icon.
+    app_id = Path(__file__).resolve().parent.name
+    if app_id in {"uma-boot-switch", "uma-boot-switch-asus", "px13-uma-switch"}:
+        GLib.set_prgname(app_id)
     if not GLib.get_application_name():
         GLib.set_application_name(TITLE)
     Adw.init()
     menu = prefs.menu
     mem = menu.memory
     options = prefs.options.copy()
-    window = Adw.Window(title=TITLE, default_width=492 if CHINESE else 530, resizable=False)
+    window = Adw.Window(title=TITLE, default_width=470 if CHINESE else 508, resizable=False)
+    window.set_icon_name("uma-boot-switch")
+    window.add_css_class("uma-switch")
+    style = Adw.StyleManager.get_default()
+    if not style.get_high_contrast():
+        # Scope the shared action colors to this selector. Honor native high contrast.
+        window.add_css_class("night" if style.get_dark() else "day")
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+            .uma-switch .power-choices button { padding: 5px 12px; }
+            .uma-switch.day .power-choices button:checked {
+                color: #2256d2; background: #e6eeff; box-shadow: inset 0 0 0 1px #2256d2;
+            }
+            .uma-switch.night .power-choices button:checked {
+                color: #9cc3ff; background: #2a3d62; box-shadow: inset 0 0 0 1px #9cc3ff;
+            }
+            .uma-switch button.suggested-action { background: #2256d2; color: white; }
+            .uma-switch button.suggested-action:hover { background: #1746b5; }
+            .uma-switch button.suggested-action:active { background: #113b9c; }
+        """)
+        display = window.get_display()
+        Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        window.connect("destroy", lambda *_: Gtk.StyleContext.remove_provider_for_display(display, css))
     layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     window.set_content(layout)
     bar = Adw.HeaderBar()
     bar.set_title_widget(Adw.WindowTitle(title=TITLE))
     layout.append(bar)
-    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                   margin_start=24, margin_end=24, margin_top=18, margin_bottom=22)
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                   margin_start=20, margin_end=20, margin_top=18, margin_bottom=20)
     layout.append(body)
 
-    group = Adw.PreferencesGroup(title=tr("Next boot"))
+    group = Adw.PreferencesGroup()
+    body.append(group)
     placeholder = int(prefs.default is None)
     labels = ([tr("Choose a boot entry")] if placeholder else []) + [row.title for row in menu.rows]
-    boot = Adw.ComboRow(title=tr("Boot entry"), use_subtitle=False, use_markup=False,
+    boot = Adw.ComboRow(title=tr("Next boot"), use_markup=False,
                         model=Gtk.StringList.new(labels), selected=prefs.default or 0)
-    # Keep the ID visible even when firmware entries have identical long titles.
-    numbers = {r.title: core.bootkey(r.plan.index) for r in menu.rows}
+    # Keep the numeric ID for duplicate names. Show paths on hover, never as markup.
+    rows = {r.title: r for r in menu.rows}
+    names = [r.entry.label.casefold() for r in menu.rows]
+
     def factory(expanded):
         renderer = Gtk.SignalListItemFactory()
+
         def setup(_, item):
-            item.set_child(Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END,
-                                     max_width_chars=56 if expanded else 16))
+            parts = Gtk.Box(spacing=10)
+            parts.append(Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                                   max_width_chars=32 if expanded else 23))
+            tag = Gtk.Label()
+            tag.add_css_class("dim-label")
+            tag.add_css_class("caption")
+            parts.append(tag)
+            item.set_child(parts)
+
         def bind(_, item):
-            label = item.get_item().get_string()
-            if not expanded:
-                label = numbers.get(label, "")
-            item.get_child().set_text(label)
+            parts = item.get_child()
+            text = item.get_item().get_string()
+            row = rows.get(text)
+            label, tag = parts.get_first_child(), parts.get_last_child()
+            label.set_text(row.entry.label if row else text)
+            tags = []
+            if row:
+                if expanded or names.count(row.entry.label.casefold()) > 1:
+                    tags.append(core.bootkey(row.plan.index))
+                if row.current:
+                    tags.append(tr("Current"))
+            tag.set_text(" · ".join(tags))
+            tag.set_visible(bool(tags))
+            parts.set_tooltip_text(row.title + "\n" + row.detail if row else None)
+
         renderer.connect("setup", setup)
         renderer.connect("bind", bind)
         return renderer
+
     boot.set_list_factory(factory(True))
     boot.set_factory(factory(False))
+    boot.add_prefix(Gtk.Image.new_from_icon_name("drive-harddisk-symbolic"))
     group.add(boot)
-    body.append(group)
-    detail = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=56,
-                       margin_top=0, use_markup=False)
-    detail.add_css_class("caption")
-    detail.add_css_class("dim-label")
-    body.append(detail)
-    settings = Adw.PreferencesGroup(title=tr("Boot settings"))
-    size = Adw.ComboRow(title=tr("Reserved VRAM"), subtitle=mem.subtitle, use_markup=False,
-                        model=Gtk.StringList.new(mem.labels), sensitive=bool(mem.choices))
-    settings.add(size)
-    enroll = Adw.ActionRow(title=tr("Enroll MOK certificate"), subtitle=tr("Submit the public key now. Restart when ready."))
+    size = Adw.ComboRow(title=tr("Reserved VRAM"), use_markup=False,
+                        model=Gtk.StringList.new(size_labels(mem)), sensitive=bool(mem.choices))
+    size.set_tooltip_text(mem.subtitle)
+    size.add_prefix(Gtk.Image.new_from_icon_name("video-display-symbolic"))
+    group.add(size)
+    enroll = Adw.ActionRow(title=tr("Enroll MOK certificate"))
+    enroll.add_prefix(Gtk.Image.new_from_icon_name("dialog-password-symbolic"))
     register = Gtk.Button(label=tr("Enroll…"), valign=Gtk.Align.CENTER)
     enroll.add_suffix(register)
     enroll.set_activatable_widget(register)
-    settings.add(enroll)
-    action = Adw.ActionRow(title=tr("After applying"))
-    buttons = Gtk.Box(valign=Gtk.Align.CENTER)
-    buttons.add_css_class("linked")
-    restart = Gtk.ToggleButton(label=tr("Restart"), active=True, width_request=76)
-    off = Gtk.ToggleButton(label=tr("Shut down"), width_request=76)
-    off.set_group(restart)
-    buttons.append(restart)
-    buttons.append(off)
+    group.add(enroll)
+    action = Adw.ActionRow(title=tr("Power"))
+    action.add_prefix(Gtk.Image.new_from_icon_name("system-shutdown-symbolic"))
+    buttons = Gtk.Box(valign=Gtk.Align.CENTER, homogeneous=True, spacing=8)
+    buttons.add_css_class("power-choices")
+
+    def power_choice(title, first=None):
+        button = Gtk.ToggleButton(width_request=104 if CHINESE else 126)
+        if first is not None:
+            button.set_group(first)
+        face = Gtk.Box(halign=Gtk.Align.CENTER, spacing=6)
+        tick = Gtk.Image.new_from_icon_name("object-select-symbolic")
+        tick.set_visible(first is None)
+        face.append(tick)
+        face.append(Gtk.Label(label=title))
+        button.set_child(face)
+        button.set_active(first is None)
+        button.connect("toggled", lambda widget: tick.set_visible(widget.get_active()))
+        buttons.append(button)
+        return button
+
+    restart = power_choice(tr("Restart"))
+    off = power_choice(tr("Shut down"), restart)
     action.add_suffix(buttons)
-    settings.add(action)
-    body.append(settings)
-    note = Gtk.Label(wrap=True, max_width_chars=44, xalign=0, justify=Gtk.Justification.LEFT)
-    note.add_css_class("dim-label")
+    group.add(action)
+    note = Gtk.Label(wrap=True, max_width_chars=42, xalign=0, justify=Gtk.Justification.LEFT)
     note.add_css_class("caption")
+    note.add_css_class("warning")
     body.append(note)
-    foot = Gtk.Box(spacing=12, homogeneous=True)
-    back = Gtk.Button(label=tr("Cancel"), height_request=38)
+    foot = Gtk.Box(spacing=10, homogeneous=True)
+    back = Gtk.Button(label=tr("Cancel"), height_request=40)
     go = Gtk.Button()
     go.add_css_class("suggested-action")
     foot.append(back)
     foot.append(go)
     body.append(foot)
     window.set_default_widget(back)
+    go.set_tooltip_text(tr("Applies immediately after authorization."))
     active = None
 
     def refresh(*_):
         idx = size.get_selected()
         valid_size = 0 <= idx < len(mem.values)
         value = mem.values[idx] if valid_size else 0
-        via_wmi = mem.via_wmi(value)
-        blocked = via_wmi and not mem.wmi.ready
-        prepare = bool(blocked and mem.wmi.can_prepare)
+        blocked = mem.via_wmi(value) and not mem.wmi.ready
+        prepare = bool(blocked and getattr(mem.wmi, "can_prepare", False))
         enroll.set_visible(prepare or bool(blocked and mem.wmi.can_enroll))
-        enroll.set_title(tr("Prepare ASUS WMI") if prepare else tr("Enroll MOK certificate"))
-        enroll.set_subtitle(tr("Build and sign locally for this kernel") if prepare else tr("Submit the public key now. Restart when ready."))
+        enroll.set_title(tr("Prepare ASUS WMI module") if prepare else tr("Enroll MOK certificate"))
         register.set_label(tr("Prepare…") if prepare else tr("Enroll…"))
         go.set_sensitive(bool(active is not None and valid_size and not blocked and menu.pending is None
                               and off.get_active() != restart.get_active()))
-        action_name = tr("shut down") if off.get_active() else tr("restart")
-        go.set_label(tr("Authorize and shut down") if off.get_active() else tr("Authorize and restart"))
+        go.set_label(tr("Shut down now") if off.get_active() else tr("Restart now"))
+        text = ""
         if menu.pending is not None:
-            text = tr("A one-time boot to {} is already scheduled. It will be left in place.").format(core.bootkey(menu.pending))
-        elif blocked:
+            text = tr("Already scheduled to boot {}").format(core.bootkey(menu.pending))
+        elif blocked and not enroll.get_visible():
             text = mem.wmi.message
-        elif active is None:
-            text = tr("Could not identify the current boot entry. Choose the system to start next.")
-        else:
-            text = tr("This boot choice applies once. Save your work now.\nYour computer will {} as soon as you authorize.").format(action_name)
-            if via_wmi:
-                text += tr("\nThe app will check the WMI settings. If the firmware delays the change, verify VRAM after boot.")
+        register.set_tooltip_text(mem.wmi.message if blocked else None)
         note.set_text(text)
+        note.set_visible(bool(text))
 
     def change(*_):
         nonlocal active
@@ -135,11 +198,7 @@ def linux_widgets(prefs, callback):
         pos = boot.get_selected() - placeholder
         active = pos if 0 <= pos < len(menu.rows) else None
         target = menu.rows[active] if active is not None else None
-        boot.set_title(target.entry.label if target else tr("Choose a boot entry"))
-        boot.set_subtitle(tr("Current boot entry") if target and target.current else "")
-        line = menu.rows[active].detail if active is not None else tr("Only enabled and available UEFI entries are shown")
-        detail.set_text(line)
-        detail.set_tooltip_text(line)
+        boot.set_tooltip_text(target.title + "\n" + target.detail if target else None)
         idx, poweroff = options[active] if active is not None else (0, False)
         size.set_selected(idx)
         (off if poweroff else restart).set_active(True)
@@ -193,7 +252,7 @@ def windows(prefs):
                "entries": [{"title": row.title, "detail": row.detail, "size": size, "off": off}
                            for row, (size, off) in zip(menu.rows, prefs.options)],
                "default": prefs.default if prefs.default is not None else -1,
-               "sizes": menu.memory.labels, "current": menu.memory.subtitle,
+               "sizes": size_labels(menu.memory), "current": menu.memory.subtitle,
                "pending": "" if menu.pending is None else core.bootkey(menu.pending)}
     # Firmware strings are strictly data. They never appear in a PowerShell command line.
     script = (Path(__file__).resolve().parent / "picker.ps1").read_text(encoding="utf-8-sig")

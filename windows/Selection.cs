@@ -115,8 +115,9 @@ namespace UmaBoot {
             Verify(target,null);
             if (choice.Mib != 0) Require(ReadVram() == old,Ui.Text("The VRAM setting changed. Choose again.", "显存档位已变化，请重新选择。"));
             try {
-                queued = true;
                 device.Next(target.Index);
+                // A rejected write may belong to a competing, identical request.
+                queued = true;
                 Verify(target,target.Index);
                 bool seenNew = false;
                 if (change) {
@@ -131,14 +132,16 @@ namespace UmaBoot {
                         Require(read == old, Ui.Text("Unexpected VRAM readback.", "显存回读异常。"));
                     }
                 }
+                // Registry writes can block. Validate the final selection after
+                // saving so a competing boot or VRAM change cancels power.
+                saved = true;
+                prefs.Write(targetName,choice.Encode());
+                prefs.Write(Source,target.Key);
                 Verify(target,target.Index);
                 if (choice.Mib != 0) {
                     int final = ReadVram();
                     Require(final == goal || (!seenNew && final == old), Ui.Text("The VRAM setting changed before submission.", "提交前显存已变化。"));
                 }
-                saved = true;
-                prefs.Write(targetName,choice.Encode());
-                prefs.Write(Source,target.Key);
                 device.Power(choice.Off);
             } catch (Exception failure) {
                 var errors = new List<string>();

@@ -265,6 +265,20 @@ class TestSwitch(unittest.TestCase):
         self.assertEqual(self.mem.events, [])
         self.reboot.assert_not_called()
 
+    def test_same_target_collision_is_not_ours_to_clear(self):
+        # Another program wins the race between the preflight and the
+        # provider's last check. Its target happens to be the same one.
+        def collision(index):
+            self.fw.values["BootNext"] = struct.pack("<H", index)
+            m.LinuxFirmware.next(self.fw, index)
+
+        self.fw.next = collision
+        with self.assertRaises(m.Stop):
+            self.run_switch()
+        self.assertEqual(m.bootnext(self.fw), self.plan.index)
+        self.assertFalse(self.mem.events)
+        self.reboot.assert_not_called()
+
     def test_deferred_same_os(self):
         self.mem = FakeAsus()
         self.asus_switch(plan=m.Plan(1, self.fw.get("Boot0001")))
@@ -299,6 +313,28 @@ class TestSwitch(unittest.TestCase):
             (dev / "vendor").write_text("0x1234\n")
             with self.assertRaises(m.Stop):
                 m.LinuxMemory(root)
+
+    def test_reverse_96_without_pci_model_filter(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m.px13_wmi, "capability", return_value=Mock(candidate=True)):
+            root = Path(tmp)
+            dev = root / "class/drm/card1/device"
+            dev.mkdir(parents=True)
+            (dev / "vendor").write_text("0x1002")
+            (dev / "device").write_text("0x9999")
+            (dev / "mem_info_vram_total").write_text(str(96 * 2**30))
+            self.assertEqual(m.find_amd(root, status=True), dev)
+            try:
+                gpu = m.LinuxMemory(root)
+            except m.Stop as exc:
+                self.fail(str(exc))
+            self.assertEqual(m.linux_options(gpu).current, 98304)
+            other = root / "class/drm/card3/device"
+            other.mkdir(parents=True)
+            (other / "vendor").write_text("0x1002")
+            (other / "device").write_text("0x9999")
+            (other / "mem_info_vram_total").write_text(str(96 * 2**30))
+            with self.assertRaises(m.Stop):
+                m.find_amd(root)
 
     def test_linux_firmware_and_command(self):
         with tempfile.TemporaryDirectory() as tmp:

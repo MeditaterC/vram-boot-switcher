@@ -46,8 +46,9 @@ case "$profile" in
         load_module
         LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu /usr/bin/python3 -I -S -B -X utf8 /guest-app.py
         ;;
-    normal|reverse|deferred)
+    normal|reverse|deferred|other|subset)
         load_module
+        if [ "$profile" = subset ]; then full="512 4096 98304"; fi
         first=512
         goal=98304
         if [ "$profile" = reverse ]; then first=98304; goal=512; fi
@@ -77,19 +78,19 @@ case "$profile" in
         refuse restore
         status 512
         ;;
-    changed|stale)
+    changed|stale|swap)
         load_module
         refuse "512 98304"
         refuse restore
         if [ "$profile" = stale ]; then status 1024; fi
         ;;
-    truncated|integer|duplicate|missing96|auto|mismatch)
+    truncated|integer|duplicate|missing96|auto|wronguid)
         if insmod /px13_wmi_uma.ko; then fail; fi
         [ ! -e "$dir" ]
         case "$profile" in
-            mismatch) reason="expected PX13" ;;
+            wronguid) reason="expected ASUS ATK" ;;
             integer) reason="DSTS did not return" ;;
-            *) reason="invalid or unsupported UMA4" ;;
+            *) reason="invalid or unsupported UMA" ;;
         esac
         dmesg | grep -Fq "px13_wmi_uma: $reason"
         ;;

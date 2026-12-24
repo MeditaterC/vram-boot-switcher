@@ -10,6 +10,8 @@ sys.path.insert(0, str(HERE.parent))
 import test_switch as fixtures
 import bootmenu as menu
 import switch as core
+import picker
+import ui_language as ui
 
 
 def main():
@@ -29,6 +31,14 @@ def main():
         (folder / "BootOrder").write_bytes(b"\0\0\1\0\5\0")
         (folder / "partitions").write_text("".join(" ".join(map(str, p))+"\n" for p in fixtures.PARTS))
         (folder / "keys").write_text("".join(r.key+"\n" for r in rows))
+        # Feed both languages from the GTK model to the C# test, including the current capacity.
+        for chinese in (False, True):
+            ui.CHINESE = chinese
+            headings = ["VRAM & Boot Switcher", "Next boot", "Reserved VRAM", "Power",
+                        "Restart", "Shut down", "Cancel", "Restart now", "Shut down now"]
+            sizes = picker.size_labels(menu.Memory(512, (512,1024,2048,4096,8192,16384,32768,65536,98304)))
+            lines = [ui.tr(text) for text in headings] + sizes
+            (folder / ("ui-zh" if chinese else "ui-en")).write_text("\n".join(lines), encoding="utf-8")
         subprocess.run(command + ["-sdk:4.7.2", "-warnaserror+", "-target:exe", "-main:UmaBoot.Tests",
             "-r:System.Windows.Forms", "-r:System.Drawing", "-r:System.Management",
             "-out:"+str(folder/"Tests.exe"), *sorted(HERE.glob("*.cs"))], check=True)

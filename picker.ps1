@@ -7,50 +7,69 @@ function Get-SwitchText([string]$English, [string]$Chinese) {
     if ($data.chinese) { return $Chinese }
     return $English
 }
+# Development-only Python adapter. The distributed EXE uses windows/Window.cs.
 $form = New-Object System.Windows.Forms.Form
 $form.Text = (Get-SwitchText 'VRAM & Boot Switcher' '显存与系统切换')
 $form.Font = New-Object System.Drawing.Font((Get-SwitchText 'Segoe UI' 'Microsoft YaHei UI'), 10)
-$form.AutoScaleMode = 'Dpi'
-$form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
+$form.AutoScaleMode = 'None'
+$form.AutoSize = $true
+$form.AutoSizeMode = 'GrowAndShrink'
+$form.AutoScroll = $true
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.MinimizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(514, 402)
-
-function Add-SwitchControl($kind, $label, $x, $y, $width, $height) {
+$form.MaximumSize = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Size
+$hint = New-Object System.Windows.Forms.ToolTip
+$unit = $form.Font.Height
+$pad = [int]($unit/2)
+$form.Padding = New-Object System.Windows.Forms.Padding($pad)
+$table = New-Object System.Windows.Forms.TableLayoutPanel
+$table.AutoSize = $true
+$table.AutoSizeMode = 'GrowAndShrink'
+$table.ColumnCount = 3
+$table.RowCount = 5
+$form.Controls.Add($table)
+function Add-SwitchControl($kind, $label, $col, $row, $span) {
     $control = New-Object ('System.Windows.Forms.' + $kind)
     $control.Text = $label
-    $control.SetBounds($x, $y, $width, $height)
-    if ($kind -eq 'Label') {
-        $control.AutoEllipsis = $true
+    $control.AutoSize = $true
+    $control.Anchor = 'Left, Right'
+    $control.Margin = New-Object System.Windows.Forms.Padding($pad)
+    if ($kind -eq 'ComboBox') {
+        $control.DropDownStyle = 'DropDownList'
+        $control.Width = $unit * 16
+        $control.DropDownWidth = [Math]::Min($form.MaximumSize.Width, ($unit * 27))
+    } elseif ($kind -eq 'Label') {
         $control.UseMnemonic = $false
+    } else {
+        $control.MinimumSize = New-Object System.Drawing.Size(($unit * 7), ($unit * 2))
+        if ($kind -eq 'RadioButton') {
+            $control.Appearance = 'Button'
+            $control.TextAlign = 'MiddleCenter'
+        }
     }
-    $form.Controls.Add($control)
+    $table.Controls.Add($control, $col, $row)
+    $table.SetColumnSpan($control, $span)
     return $control
 }
-
-$null = Add-SwitchControl 'Label' (Get-SwitchText 'Next boot' '下次启动') 24 18 464 24
-$boot = Add-SwitchControl 'ComboBox' '' 24 46 466 32
-$boot.DropDownStyle = 'DropDownList'
+$null = Add-SwitchControl 'Label' (Get-SwitchText 'Next boot' '下次启动') 0 0 1
+$boot = Add-SwitchControl 'ComboBox' '' 1 0 2
 foreach ($row in $data.entries) { $null = $boot.Items.Add($row.title) }
-$detail = Add-SwitchControl 'Label' '' 24 82 466 44
-$detail.ForeColor = [Drawing.SystemColors]::GrayText
-$null = Add-SwitchControl 'Label' (Get-SwitchText 'Reserved VRAM' '预留显存') 24 142 114 28
-$size = Add-SwitchControl 'ComboBox' '' 160 138 330 30
-$size.DropDownStyle = 'DropDownList'
+$null = Add-SwitchControl 'Label' (Get-SwitchText 'Reserved VRAM' '预留显存') 0 1 1
+$size = Add-SwitchControl 'ComboBox' '' 1 1 2
 $size.Items.AddRange([object[]]$data.sizes)
 $size.SelectedIndex = 0
 $size.Enabled = $data.sizes.Count -gt 1
-$current = Add-SwitchControl 'Label' $data.current 24 176 466 42
-$current.ForeColor = [Drawing.SystemColors]::GrayText
-$null = Add-SwitchControl 'Label' (Get-SwitchText 'After applying' '完成设置后') 24 227 120 28
-$restart = Add-SwitchControl 'RadioButton' (Get-SwitchText 'Restart' '重启') 160 222 110 30
-$off = Add-SwitchControl 'RadioButton' (Get-SwitchText 'Shut down' '关机') 310 222 110 30
+$hint.SetToolTip($size, $data.current)
+$null = Add-SwitchControl 'Label' (Get-SwitchText 'Power' '电源操作') 0 2 1
+$restart = Add-SwitchControl 'RadioButton' (Get-SwitchText 'Restart' '重启') 1 2 1
+$off = Add-SwitchControl 'RadioButton' (Get-SwitchText 'Shut down' '关机') 2 2 1
 $restart.Checked = $true
-$note = Add-SwitchControl 'Label' '' 24 272 468 64
-$back = Add-SwitchControl 'Button' (Get-SwitchText 'Cancel' '取消') 24 342 224 38
-$go = Add-SwitchControl 'Button' (Get-SwitchText 'Restart now' '立即重启') 264 342 226 38
+if ($data.pending) {
+    $null = Add-SwitchControl 'Label' (Get-SwitchText "Already scheduled to boot $($data.pending)" "已有一次性启动计划 $($data.pending)") 0 3 3
+}
+$back = Add-SwitchControl 'Button' (Get-SwitchText 'Cancel' '取消') 0 4 1
+$go = Add-SwitchControl 'Button' (Get-SwitchText 'Restart now' '立即重启') 1 4 2
 $back.DialogResult = 'Cancel'
 $go.DialogResult = 'OK'
 $form.CancelButton = $back
@@ -61,16 +80,7 @@ function Update-SwitchAction {
     $go.Text = if ($off.Checked) { (Get-SwitchText 'Shut down now' '立即关机') } else { (Get-SwitchText 'Restart now' '立即重启') }
     $go.Enabled = ($boot.SelectedIndex -ge 0 -and $size.SelectedIndex -ge 0 -and
                    ($restart.Checked -xor $off.Checked) -and -not $data.pending)
-    if ($data.pending) {
-        $note.Text = (Get-SwitchText "A one-time boot to $($data.pending) is already scheduled. It will stay in place." "已有一次性启动计划 $($data.pending)，本次不会覆盖。")
-    } elseif ($boot.SelectedIndex -lt 0) {
-        $note.Text = (Get-SwitchText 'Choose the system to start next.' '请手动选择下次启动的系统。')
-    } else {
-        $note.Text = (Get-SwitchText 'The boot choice applies once. Save your work before continuing.' '仅限下一次启动。点击后立即执行，请先保存工作。')
-        if ($size.SelectedIndex -gt 0) {
-            $note.Text += [Environment]::NewLine + (Get-SwitchText 'The firmware may delay the change. Check VRAM after boot.' '固件可能延迟应用显存设置，请在开机后核实。')
-        }
-    }
+
 }
 
 $boot.Add_SelectedIndexChanged({
@@ -82,7 +92,7 @@ $boot.Add_SelectedIndexChanged({
     $form.Tag = $boot.SelectedIndex
     if ($form.Tag -ge 0) {
         $chosen = $data.entries[$form.Tag]
-        $detail.Text = $chosen.detail
+        $hint.SetToolTip($boot, $chosen.detail)
         $size.SelectedIndex = $chosen.size
         if ($chosen.off) { $off.Checked = $true } else { $restart.Checked = $true }
     }
@@ -101,5 +111,6 @@ try {
         'null'
     }
 } finally {
+    $hint.Dispose()
     $form.Dispose()
 }

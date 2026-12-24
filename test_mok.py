@@ -12,6 +12,7 @@ from ui_language import CHINESE
 import launcher
 import mok_enroll as mok
 import px13_wmi as wmi
+import ui_language as language
 from test_wmi import signature_list, mock_identity
 
 
@@ -134,6 +135,26 @@ class EnrollmentTests(unittest.TestCase):
         mok.subprocess.run.assert_called_once_with(mok.PREPARE, cwd="/", check=True)
         self.assertIn("HN7306EA", launcher.zenity.call_args.args[0])
         self.assertIn("314", launcher.zenity.call_args.args[0])
+        launcher.menu.execute.assert_not_called()
+
+    def test_prepare_prompt_matches_in_both_languages(self):
+        mok.os.geteuid.return_value = 1000
+        self.p(launcher, "LINUX_APP", str(Path(launcher.__file__).resolve()))
+        self.p(launcher, "zenity", Mock(return_value=False))
+        wmi.capability.return_value = wmi.Capability(True, False, "build", can_prepare=True)
+        for zh, terms in (
+            (False, ("Build and sign the ASUS WMI module", "on this computer", "running kernel",
+                     "ASUS-specific", "at your own risk", "will not enroll", "load the module",
+                     "VRAM or boot settings", "restart")),
+            (True, ("在本机", "当前内核", "编译并签名华硕 WMI 模块", "华硕专属", "自行承担风险",
+                    "不会登记", "加载模块", "显存或启动设置", "重启")),
+        ):
+            with patch.object(language, "CHINESE", zh):
+                launcher.linux_enroll()
+            message = launcher.zenity.call_args.args[0]
+            for term in (*terms, "96 GiB", "HN7306EA", "314", "128 GiB"):
+                self.assertIn(term, message)
+        mok.subprocess.run.assert_not_called()
         launcher.menu.execute.assert_not_called()
 
     def test_prepare_rechecks_state_and_only_builds(self):

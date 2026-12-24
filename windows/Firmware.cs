@@ -45,10 +45,10 @@ namespace UmaBoot {
         internal byte[] Record;
         internal Volume Disk;
         internal bool Current;
-        internal string Title { get { return Label + "   ·   " + Name(Index) + (Current ? Ui.Text("   ·   Current", "   ·   当前") : ""); } }
+        internal string Title { get { return Label + "  ·  " + Name(Index) + (Current ? Ui.Text("  ·  Current", "  ·  当前") : ""); } }
         internal string Details { get {
             string path = String.IsNullOrEmpty(Loader) ? Ui.Text("Firmware boot entry", "固件启动项") : Loader;
-            return Disk == null ? path : (Ui.Text("Partition ", "分区 ") + Disk.Id.ToString().Substring(0,8) + "    " + path);
+            return Disk == null ? path : (Ui.Text("Partition ", "分区 ") + Disk.Id.ToString().Substring(0,8) + "   " + path);
         } }
         internal static string Name(ushort index) { return "Boot" + index.ToString("X4"); }
         internal bool Available(List<Volume> disks) {

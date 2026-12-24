@@ -11,8 +11,14 @@ using System.Threading;
 namespace UmaBoot {
     sealed class MockPrefs : IPreferences {
         readonly Dictionary<string,string> values = new Dictionary<string,string>();
+        internal Action AfterWrite;
         public string Read(string name) { return values.ContainsKey(name) ? values[name] : null; }
-        public void Write(string name, string value) { values[name] = value; }
+        public void Write(string name, string value) {
+            values[name] = value;
+            var callback = AfterWrite;
+            AfterWrite = null;
+            if (callback != null) callback();
+        }
     }
     sealed class Fake : IDevice {
         internal Dictionary<string,byte[]> Data = new Dictionary<string,byte[]>();
@@ -20,6 +26,7 @@ namespace UmaBoot {
         internal int? Active = 192;
         internal int PowerCount;
         internal bool Fail, Staged, Reject, Wrong, Disconnected, Off;
+        internal bool CompetingBoot;
         internal List<int> Calls = new List<int>();
         internal Fake() {
             foreach (string k in new [] {"BootOrder","BootCurrent","Boot0000","Boot0001","Boot0005"})
@@ -32,6 +39,10 @@ namespace UmaBoot {
         }
         public byte[] Get(string name) { return Data.ContainsKey(name) ? Data[name] : null; }
         public void Next(ushort? index) {
+            if (index.HasValue && CompetingBoot) {
+                Data["BootNext"] = BitConverter.GetBytes(index.Value);
+                throw new InvalidOperationException("Someone else already scheduled this entry");
+            }
             if (index == null) Data.Remove("BootNext");
             else Data["BootNext"] = BitConverter.GetBytes(index.Value);
         }
@@ -65,8 +76,119 @@ namespace UmaBoot {
             catch (InvalidOperationException) { count++; return; }
             throw new Exception("Expected refusal");
         }
+        static int WidthOf(Control item) {
+            return TextRenderer.MeasureText(item.Text,item.Font,Size.Empty,Look.Text).Width;
+        }
+
+        static void CrossPlatform(Selector form, bool zh) {
+            var lines = File.ReadAllLines(zh ? "ui-zh" : "ui-en");
+            var shown = new List<string> { form.Text };
+            shown.AddRange(form.Headings.Select(l => l.Text));
+            shown.AddRange(new [] {form.Restart.Text,form.Off.Text,form.Back.Text,form.Go.Text});
+            form.Off.Checked=true;
+            shown.Add(form.Go.Text);
+            form.Restart.Checked=true;
+            for (int i=0; i<form.SizeBox.Items.Count; i++) shown.Add(form.SizeBox.Caption(i,true));
+            Check(shown.SequenceEqual(lines),"same GTK and WinForms labels, sizes, order, action and units");
+        }
+        static void Preview(Menu menu, string culture) {
+            string output=Environment.GetEnvironmentVariable("UMA_UI_PREVIEWS");
+            if (String.IsNullOrEmpty(output)) return;
+            var duplicate=menu.Rows[2];
+            string original=duplicate.Label;
+            try {
+                duplicate.Label="Fedora";
+                menu.Rows[0].Current=false;
+                menu.Rows[1].Current=true;
+                using (var dialog=new Selector(menu,new MockPrefs())) {
+                    dialog.Show();
+                    dialog.Target.SelectedIndex=0;
+                    dialog.SizeBox.SelectedIndex=8;
+                    dialog.Restart.Focus();
+                    dialog.Reflow(144,new Size(1920,1080));
+                    Application.DoEvents();
+                    using (var bmp=new Bitmap(dialog.ClientSize.Width,dialog.ClientSize.Height)) {
+                        dialog.Sheet.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                        bmp.Save(Path.Combine(output,"windows-"+culture+".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    dialog.Close();
+                }
+            } finally {
+                duplicate.Label=original;
+                menu.Rows[0].Current=true;
+                menu.Rows[1].Current=false;
+            }
+        }
+
+        static void ScaleChecks(Selector form, string culture) {
+            Size baseline = Size.Empty;
+            foreach (int dpi in new [] {96,120,144,168,192,216,240,288,336,384,120,96}) {
+                form.Reflow(dpi, new Size(3200,2050));
+                Application.DoEvents();
+                var controls = form.Sheet.Controls.Cast<Control>().Where(c => c.Visible).ToArray();
+                string at = " @ "+culture+" "+dpi;
+                foreach (var c in controls) {
+                    Check(form.Sheet.ClientRectangle.Contains(c.Bounds), "fits "+c.Text+" "+c.Bounds+" in "+form.Sheet.ClientRectangle+at);
+                    if (c is ButtonBase || c is Label)
+                        Check(c.Width >= WidthOf(c)+(c is FieldLabel ? c.Font.Height*3/2 : 0) && c.Height>=c.Font.Height,"text fits "+c.Text+at);
+                    Check(controls.All(other => other==c || !c.Bounds.IntersectsWith(other.Bounds)),"overlap "+c.Text+at);
+                }
+                Check(form.SizeBox.ItemHeight >= form.Font.Height && form.Target.ItemHeight >= form.Font.Height,"list height"+at);
+                Check(form.Target.DropDownWidth>=form.Target.Width && form.SizeBox.DropDownWidth>=form.SizeBox.Width,"list width"+at);
+                Check(form.Selection.Mib==512 && !form.Selection.Off && form.Destination.Index==1, "preserve choice"+at);
+                if (dpi==96) {
+                    if (!baseline.IsEmpty) Check(form.Size==baseline,"no cumulative scaling"+at);
+                    baseline=form.Size;
+                }
+                string output = Environment.GetEnvironmentVariable("UMA_UI_PREVIEWS");
+                if (!String.IsNullOrEmpty(output) && (dpi==96 || dpi==144 || dpi==240 || dpi==288)) {
+                    using (var bmp = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) {
+                        form.Sheet.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                        bmp.Save(Path.Combine(output,culture+"-"+dpi+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+            }
+            form.Reflow(192, new Size(800,570));
+            Application.DoEvents();
+            Check(form.Width <= 800 && form.Height <= 570 && form.Sheet.AutoScroll, "small screen bounded");
+            Check(form.Headings[0].Bottom <= form.Target.Top && form.Headings[2].Bottom <= form.Restart.Top, "narrow stack");
+            form.Sheet.ScrollControlIntoView(form.Go);
+            Check(form.Go.Bottom <= form.Sheet.ClientSize.Height && form.Back.Visible,"actions reachable");
+            form.Reflow(96,new Size(1280,720));
+        }
+
+        static void PostSaveChecks() {
+            var failures = new List<string>();
+            foreach (string kind in new [] { "boot", "partition", "vram", "entry" }) {
+                var f = new Fake();
+                var menu = new Menu(f);
+                var prefs = new MockPrefs();
+                prefs.AfterWrite = delegate {
+                    if (kind == "boot") f.Next(5);
+                    if (kind == "partition") f.Disconnected = true;
+                    if (kind == "vram") f.Active = 32;
+                    if (kind == "entry") f.Data["Boot0000"] = new byte[8];
+                };
+                bool stopped = false;
+                try { menu.Apply(menu.Rows[0], new Choice { Mib=512 }, prefs); }
+                catch (InvalidOperationException) { stopped = true; }
+                var next = f.Get("BootNext");
+                if (!stopped || f.PowerCount != 0 || f.Active != (kind == "vram" ? 32 : 192) ||
+                    (kind == "boot" ? next == null || BitConverter.ToUInt16(next,0) != 5 : next != null) ||
+                    prefs.Read(menu.Source) != null || prefs.Read("Target-"+menu.Rows[0].Key) != null)
+                    failures.Add(kind);
+            }
+            Check(failures.Count == 0, "changed during save: " + String.Join(", ", failures));
+        }
+
         [STAThread]
         static void Main(string[] args) {
+            PostSaveChecks();
+            var competing = new Fake { CompetingBoot=true };
+            var other = new Menu(competing);
+            Reject(() => other.Apply(other.Rows[1],new Choice { Mib=512 },new MockPrefs()));
+            Check(competing.Get("BootNext") != null && BitConverter.ToUInt16(competing.Get("BootNext"),0)==1 &&
+                  competing.PowerCount == 0 && competing.Calls.Count == 0, "preserve competing identical boot");
             foreach (string id in new [] {"zh-CN", "zh-SG", "zh-Hans", "zh-Hans-HK", "zh-CHS"})
                 Check(Ui.Simplified(id), "Simplified "+id);
             foreach (string id in new [] {"zh-TW", "zh-Hant-CN", "zh-HK", "zh-MO", "zh", "ja-JP", "en-US", ""})
@@ -132,6 +254,7 @@ namespace UmaBoot {
             foreach (string culture in new [] {"en-US", "zh-CN", "zh-TW"}) {
                 Thread.CurrentThread.CurrentUICulture = new CultureInfo(culture);
                 bool zh = culture == "zh-CN";
+                Look.Dark = culture=="zh-TW";
                 using (var form = new Selector(menu,p)) {
                     form.Show();
                     Check(form.Text==(zh ? "显存与系统切换" : "VRAM & Boot Switcher"), "window title");
@@ -152,15 +275,24 @@ namespace UmaBoot {
                     Check(form.Off.Checked && form.SizeBox.SelectedIndex==9 && form.Destination.Index==5,"drafts");
                     form.Target.SelectedIndex=1;
                     Application.DoEvents();
-                    using (var bmp = new Bitmap(form.Width, form.Height)) {
-                        form.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));
-                        bmp.Save("windows-ui.png",System.Drawing.Imaging.ImageFormat.Png);
-                    }
+                    CrossPlatform(form,zh);
+                    ScaleChecks(form,culture);
+                    string before=menu.Rows[0].Label;
+                    menu.Rows[0].Label=menu.Rows[1].Label;
+                    Check(form.Target.TagText(0,true).Contains("Boot0000") && form.Target.TagText(1,true).Contains("Boot0001"),"duplicate IDs");
+                    menu.Rows[0].Label=before;
                     form.Close();
                 }
+                Preview(menu,culture);
             }
+            Look.Dark=false;
             f.Next(5);
-            using (var form = new Selector(new Menu(f),p)) Check(!form.Go.Enabled,"preexisting");
+            using (var form = new Selector(new Menu(f),p)) {
+                form.Show();
+                form.Reflow(240,new Size(2880,1700));
+                Check(!form.Go.Enabled && form.Sheet.Controls.OfType<Label>().Any(l => l.Text.Contains("Boot0005")),"preexisting");
+                form.Close();
+            }
             f.Next(null);
             f.Active=null;
             f.Data.Remove("BootCurrent");

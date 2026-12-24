@@ -37,19 +37,26 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             while GLib.MainContext.default().iteration(False):
                 pass
             labels = [w.get_text() for w in widgets(boot) if isinstance(w, Gtk.Label) and w.get_mapped()]
-            assert rows[pos].entry.label in labels and core.bootkey(rows[pos].plan.index) in labels, labels
+            assert rows[pos].entry.label in labels and core.bootkey(rows[pos].plan.index) in boot.get_tooltip_text(), labels
+            assert not boot.get_subtitle() and not size.get_subtitle()
+            assert boot.get_title() == ("下次启动" if chinese else "Next boot")
+            if rows[pos].current:
+                assert ("当前" if chinese else "Current") in labels, labels
         if current is not None:
             verify_label(current)
         assert window.get_title() == ("显存与系统切换" if chinese else "VRAM & Boot Switcher")
         assert cancel.get_label() == ("取消" if chinese else "Cancel")
         assert size.get_title() == ("预留显存" if chinese else "Reserved VRAM")
-        assert size.get_model().get_string(0) == ("保持不变" if chinese else "Keep current")
+        assert window.get_icon_name() == "uma-boot-switch"
+        assert size.get_model().get_string(0) == (("保持不变" if chinese else "Keep current") + " · 512 MiB"
+                                                  if gpu else ("不可用" if chinese else "Unavailable"))
+        assert note.get_visible() == (pending is not None)
         assert register.get_label() == ("登记…" if chinese else "Enroll…")
         assert window.get_default_widget() == cancel
         assert all("PX13" not in str(getattr(w, "get_label", lambda: "")()) for w in widgets(window))
         assert go.get_sensitive() == (current is not None and pending is None)
         assert boot.get_selected() == (current or 0)
-        assert not off.get_active() and go.get_label() == ("授权并重启" if chinese else "Authorize and restart")
+        assert not off.get_active() and go.get_label() == ("立即重启" if chinese else "Restart now")
         if pending is not None:
             go.emit("clicked")
             assert not result and "Boot0004" in note.get_text()
@@ -66,9 +73,14 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             assert size.get_selected_item().get_string() == "96 GiB · WMI"
             assert go.get_sensitive() == state.ready
             if not state.ready:
-                assert note.get_text() == state.message
+                if state.can_prepare or state.can_enroll:
+                    assert not note.get_visible() and register.get_tooltip_text() == state.message
+                else:
+                    assert note.get_visible() and note.get_text() == state.message
             if state.can_prepare:
                 assert register.get_label() == ("准备…" if chinese else "Prepare…")
+                titles = [w.get_title() for w in widgets(window) if hasattr(w, "get_title")]
+                assert ("准备华硕 WMI 模块" if chinese else "Prepare ASUS WMI module") in titles
             register.emit("clicked")
             assert result == ([picker.ENROLL_MOK] if state.can_enroll or state.can_prepare else [])
             result.clear()
@@ -77,8 +89,9 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             result.clear()
         if gpu:
             size.set_selected(8)
+            assert not note.get_visible()
         off.set_active(True)
-        assert go.get_label() == ("授权并关机" if chinese else "Authorize and shut down")
+        assert go.get_label() == ("立即关机" if chinese else "Shut down now")
         boot.set_selected(2)
         verify_label(2)
         assert not off.get_active() and size.get_selected() == 0 and go.get_sensitive()

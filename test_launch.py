@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import sys
 import tarfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -71,8 +72,8 @@ class TestClick(unittest.TestCase):
         ui.os.geteuid.return_value = 0
         self.run.side_effect = lambda req, **kw: kw["before_power"]()
         output = io.StringIO()
-        with patch.dict(os.environ, PKEXEC_UID="1000"), patch.object(ui.select, "select", return_value=([1],[],[])):
-            self.assertEqual(ui.linux_worker(io.StringIO("saved "+self.ticket+"\n"), output, self.req.args()),0)
+        with patch.dict(os.environ, PKEXEC_UID="1000"), self.reply("saved "+self.ticket+"\n") as stream:
+            self.assertEqual(ui.linux_worker(stream, output, self.req.args()),0)
         first, last = map(json.loads, output.getvalue().splitlines())
         self.assertEqual(first,self.event)
         self.assertEqual(last,{"kind":"done"})
@@ -85,12 +86,37 @@ class TestClick(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["kind"], "error")
         self.no_change()
 
+    @contextlib.contextmanager
+    def reply(self, text):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "r") as stream:
+            with os.fdopen(writer, "w") as output:
+                output.write(text)
+            yield stream
+
+    def test_partial_save_cannot_extend_deadline(self):
+        # A client writes the beginning of a valid reply, then stalls. Use a
+        # short select interval and a delayed tail so a regression won't hang.
+        reader, writer = os.pipe()
+        wait = ui.select.select
+        def short_wait(r, w, x, seconds):
+            return wait(r, w, x, min(seconds, 0.02))
+        with os.fdopen(reader, "r") as stream, os.fdopen(writer, "wb", buffering=0) as output:
+            output.write(b"saved ")
+            tail = threading.Timer(0.20, output.write, args=[(self.ticket+"\n").encode("ascii")])
+            tail.start()
+            try:
+                with patch.object(ui.select, "select", short_wait), self.assertRaises(m.Stop):
+                    ui.sync_preferences(self.req, Mock(), stream)
+            finally:
+                tail.join()
+
     def test_bad_ticket_or_disconnect(self):
         for reply in ["saved wrong\n", "", "confirm "+self.ticket+"\n"]:
-            with patch.object(ui.select,"select",return_value=([1],[],[])), self.assertRaises(m.Stop):
-                ui.sync_preferences(self.req, Mock(), io.StringIO(reply))
-        with patch.object(ui.select,"select",return_value=([],[],[])), self.assertRaises(m.Stop):
-            ui.sync_preferences(self.req, Mock(), io.StringIO())
+            with self.reply(reply) as stream, self.assertRaises(m.Stop):
+                ui.sync_preferences(self.req, Mock(), stream)
+        with self.reply("") as stream, patch.object(ui.select,"select",return_value=([],[],[])), self.assertRaises(m.Stop):
+            ui.sync_preferences(self.req, Mock(), stream)
         self.no_change()
 
     def test_reject_unexpected_request(self):
@@ -189,12 +215,45 @@ class TestArtifacts(unittest.TestCase):
             self.assertIn(b"System.Windows.Forms", exe)
             self.assertNotIn(b"python", exe.lower())
 
+    def test_shared_app_icon(self):
+        icon = "assets/uma-boot-switch.svg"
+        name = "usr/share/icons/hicolor/scalable/apps/uma-boot-switch.svg"
+        for files in (deb.DATA, deb.GENERIC_DATA):
+            self.assertEqual(files[name], icon)
+            desktop = next(src for dest, src in files.items() if dest.endswith(".desktop"))
+            self.assertIn("Icon=uma-boot-switch\n", (deb.ROOT/desktop).read_text())
+        self.assertIn(icon, (deb.ROOT/"windows/icon.py").read_text())
+        exe = deb.ROOT/"UMA-Boot-Switch.exe"
+        if exe.exists():
+            self.assertIn((deb.ROOT/"windows/app.manifest").read_bytes(), exe.read_bytes())
+            self.assertIn(b"PerMonitorV2", exe.read_bytes())
+
     def test_generic_package(self):
         generic = deb.generic_package()
         if deb.GENERIC.exists():
             self.assertEqual(deb.GENERIC.read_bytes(), generic)
         self.assertTrue(all("px13" not in path.lower() for path in deb.GENERIC_DATA))
         self.assertFalse(any(path.endswith((".ko", ".der")) for path in deb.GENERIC_DATA))
+
+    def test_asus_setup_guides_are_complete_in_both_languages(self):
+        for locale, guide, label, risk in (
+                ("-en", "ASUS-WMI.md", "Prepare ASUS WMI module", "at your own risk"),
+                ("", "安装与验证.md", "准备华硕 WMI 模块", "自行承担风险")):
+            body = (deb.ROOT / guide).read_text(encoding="utf-8")
+            self.assertIn(label, body)
+            self.assertIn(risk, body)
+            for step in ("prepare", "enroll"):
+                image = f"docs/wmi-{step}{locale}.png"
+                self.assertIn("(" + image + ")", body)
+                self.assertEqual(deb.DATA.get("usr/share/doc/uma-boot-switch-asus/" + image), image)
+                self.assertTrue((deb.ROOT / image).read_bytes().startswith(b"\x89PNG"))
+
+    def test_release_guides_describe_scope_and_risk(self):
+        for filename, warning in (("README.md", "at your own risk"), ("README.zh-CN.md", "自行承担风险")):
+            guide = (deb.ROOT / filename).read_text(encoding="utf-8")
+            for text in (warning, "HN7306EA.314", "128 GiB", "96 GiB", "WMI", "v1.5.0"):
+                self.assertIn(text, guide)
+            self.assertNotIn("1.4.1", guide)
 
     def test_package_contents(self):
         self.check_archive(deb.generic_package(), deb.GENERIC_CONTROL, deb.GENERIC_DATA)

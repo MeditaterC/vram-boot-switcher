@@ -8,8 +8,8 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parent
-DEST = ROOT / "uma-boot-switch-asus_1.4.1-1_amd64.deb"
-GENERIC = ROOT / "uma-boot-switch_1.4.1-1_all.deb"
+DEST = ROOT / "uma-boot-switch-asus_1.5.0-1_amd64.deb"
+GENERIC = ROOT / "uma-boot-switch_1.5.0-1_all.deb"
 EPOCH = 1767225600
 COMMON = ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
 # Explicit list: never package a local module, signing identity, log or build directory.
@@ -23,8 +23,10 @@ DATA.update({
     "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.zh-CN.md": "安装与验证.md",
     "usr/share/applications/uma-boot-switch-asus.desktop": "显存与系统切换-扩展.desktop",
 })
+for shot in ("wmi-prepare.png", "wmi-prepare-en.png", "wmi-enroll.png", "wmi-enroll-en.png"):
+    DATA["usr/share/doc/uma-boot-switch-asus/docs/" + shot] = "docs/" + shot
 CONTROL = b"""Package: uma-boot-switch-asus
-Version: 1.4.1-1
+Version: 1.5.0-1
 Architecture: amd64
 Section: utils
 Priority: optional
@@ -34,6 +36,7 @@ Conflicts: px13-uma-switch, uma-boot-switch
 Description: VRAM and Boot Switcher with ASUS-specific WMI support
  ASUS proprietary WMI firmware interface. Hardware tested only on ASUS
  ProArt PX13 HN7306EA, BIOS HN7306EA.314, with 128 GiB of memory.
+ Use on other devices at your own risk. No model or BIOS allowlist.
  Includes source. Prepare the module with matching Linux headers locally.
  No automatic build, key enrollment, module loading or firmware changes.
 """
@@ -46,10 +49,14 @@ GENERIC_DATA["usr/share/applications/uma-boot-switch.desktop"] = "显存与系�
 GENERIC_DATA["usr/share/doc/uma-boot-switch/copyright"] = "LICENSE"
 GENERIC_DATA.update({
     "usr/share/doc/uma-boot-switch/" + name: name
-    for name in ("README.md", "README.zh-CN.md", "docs/linux.png", "docs/linux-en.png")
+    for name in ("README.md", "README.zh-CN.md", "assets/uma-boot-switch.svg",
+                 "docs/linux.png", "docs/linux-en.png", "docs/windows.png", "docs/windows-en.png")
 })
+for files in (DATA, GENERIC_DATA):
+    files["usr/share/icons/hicolor/scalable/apps/uma-boot-switch.svg"] = "assets/uma-boot-switch.svg"
+
 GENERIC_CONTROL = b"""Package: uma-boot-switch
-Version: 1.4.1-1
+Version: 1.5.0-1
 Architecture: all
 Section: utils
 Priority: optional

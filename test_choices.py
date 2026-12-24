@@ -154,9 +154,19 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(core.bootnext(self.fw), 5)
         self.power.assert_called_once_with(True)
 
-    def test_no_matching_extension_for_other_device(self):
+    def test_wmi_uses_capability_instead_of_gpu_model(self):
         self.state.return_value = wmi.Capability(True, True, "ready")
-        self.assertNotIn(98304, self.menu().memory.values)
+        self.assertIn(98304, self.menu().memory.values)
+        self.assertTrue(self.menu().memory.via_wmi(98304))
+        self.assertFalse(self.menu().memory.via_wmi(8192))
+
+    def test_wmi_preview_with_other_amd_table(self):
+        self.state.return_value = wmi.Capability(True, True, "ready")
+        core.read_text.return_value = "0x1586"
+        self.gpu.table = {0: 24576, 1: 49152}
+        self.assertTrue(self.menu().memory.via_wmi(98304))
+        self.gpu.active_bytes = lambda: 96 * 2**30
+        self.assertIn(49152, self.menu().memory.choices)
 
     def test_no_guessed_capacity(self):
         with self.assertRaises(core.Stop):
@@ -211,6 +221,23 @@ class ChoiceTests(unittest.TestCase):
             bm.execute(req)
         self.assertFalse(self.fw.events)
 
+    def test_explicit_current_capacity_changed(self):
+        req = self.menu().request(2, 512, False)
+        with self.assertRaises(core.Stop):
+            bm.execute(req, before_power=lambda: setattr(self.gpu, "v", 3))
+        self.assertEqual(self.gpu.v, 3)
+        self.assertFalse(self.gpu.events)
+        self.assertEqual(self.fw.values, self.before)
+        self.power.assert_not_called()
+
+    def test_explicit_current_capacity_lost_interface(self):
+        req = self.menu().request(2, 512, False)
+        with self.assertRaises(core.Stop):
+            bm.execute(req, before_power=lambda: self.gpu.table.clear())
+        self.assertFalse(self.gpu.events)
+        self.assertEqual(self.fw.values, self.before)
+        self.power.assert_not_called()
+
     def test_existing_bootnext_never_overwritten(self):
         req = self.menu().request(1, 0, False)
         self.fw.next(12)
@@ -218,6 +245,31 @@ class ChoiceTests(unittest.TestCase):
             bm.execute(req)
         self.assertEqual(core.bootnext(self.fw), 12)
         self.power.assert_not_called()
+
+    def test_other_boot_during_save(self):
+        req = self.menu().request(1, 8192, False)
+        with self.assertRaises(core.Stop):
+            bm.execute(req, before_power=lambda: self.fw.next(2))
+        self.power.assert_not_called()
+        self.assertEqual(core.bootnext(self.fw), 2)
+        self.assertEqual(self.gpu.events, [4, 0])
+
+    def test_partition_removed_during_save(self):
+        req = self.menu().request(2, 0, True)
+        with self.assertRaises(core.Stop):
+            bm.execute(req, before_power=lambda: setattr(self.media, "return_value", PARTS[:1]))
+        self.power.assert_not_called()
+        self.assertEqual(self.fw.values, self.before)
+        self.assertFalse(self.gpu.events)
+
+    def test_other_vram_during_save(self):
+        req = self.menu().request(1, 8192, True)
+        with self.assertRaises(core.Stop):
+            bm.execute(req, before_power=lambda: setattr(self.gpu, "v", 3))
+        self.power.assert_not_called()
+        self.assertEqual(self.fw.values, self.before)
+        self.assertEqual(self.gpu.events, [4])
+        self.assertEqual(self.gpu.v, 3)
 
     def test_failed_poweroff(self):
         self.power.side_effect = OSError("power failed")

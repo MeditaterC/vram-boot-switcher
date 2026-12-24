@@ -11,6 +11,7 @@ import secrets
 import select
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # The launchers use isolated Python with no site packages.
@@ -115,8 +116,22 @@ def sync_preferences(request, send, source):
     # no root access to the user's configuration, and no power call if the client left.
     ticket = secrets.token_hex(16)
     send({"kind": "save", "args": request.args(), "ticket": ticket})
-    core.require(select.select([source], [], [], 10)[0] and
-                 source.readline(80) == "saved " + ticket + "\n", tr("Could not save your selection. The power action was canceled."))
+    # A readable pipe need only contain one byte. Bound the entire exchange
+    # so a partial acknowledgement cannot strand a pending boot operation.
+    expected = ("saved " + ticket + "\n").encode("ascii")
+    deadline = time.monotonic() + 10
+    reply = b""
+    while len(reply) < len(expected):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([source], [], [], remaining)[0]:
+            break
+        chunk = os.read(source.fileno(), len(expected) - len(reply))
+        if not chunk:
+            break
+        reply += chunk
+        if not expected.startswith(reply):
+            break
+    core.require(reply == expected, tr("Could not save your selection. The power action was canceled."))
 
 
 def linux_worker(source, output, args):
@@ -181,7 +196,7 @@ def linux_enroll():
     state = core.px13_wmi.capability()
     if state.can_prepare:
         import mok_enroll
-        text = tr("Build and sign the ASUS WMI driver for this kernel?\n\nThis uses an ASUS-specific firmware interface tested only on the ProArt PX13 HN7306EA with BIOS 314 (128 GiB). No certificate will be enrolled, no module loaded and no settings changed.")
+        text = tr("Build and sign the ASUS WMI module on this computer for the running kernel?\n\nSwitching to or from 96 GiB uses an ASUS-specific interface. Tested only on HN7306EA with BIOS 314 and 128 GiB of RAM. Use on other devices at your own risk.\n\nThis step will not enroll a key, load the module, change VRAM or boot settings, or restart the computer.")
         if zenity(text, ask=True):
             subprocess.run(mok_enroll.PREPARE, cwd="/", check=True)
         return

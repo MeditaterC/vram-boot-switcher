@@ -116,6 +116,14 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(core.bootnext(self.fw), 2)
         self.power.assert_called_once_with(["/fake/systemctl", "poweroff"], check=True)
 
+    def test_pending_wmi_boot_changed_during_save(self):
+        self.deferred = True
+        with self.assertRaises(core.Stop):
+            self.run_ui(save=lambda: self.fw.next(2))
+        self.power.assert_not_called()
+        self.assertEqual(core.bootnext(self.fw), 2)
+        self.assertEqual(self.events, ["load", "512 98304", "restore", "unload"])
+
     def test_cancel_before_auth(self):
         with patch.object(picker, "linux", return_value=None):
             self.assertIsNone(picker.linux(bm.Preferences(bm.scan()[0])))
@@ -205,7 +213,7 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(self.events, ["load", "98304 65536", "unload"])
 
     def test_untrusted_96_cannot_fall_back_to_amd(self):
-        self.state.return_value = wmi.Capability(False, False, "wrong BIOS")
+        self.state.return_value = wmi.Capability(False, False, "missing ATK")
         self.gpu.active_bytes = lambda:98304 * 2**20
         with self.assertRaisesRegex(core.Stop, "显存档位不可用" if CHINESE else "VRAM size is unavailable"):
             self.run_ui(target=512)
@@ -306,7 +314,7 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("待确认" if CHINESE else "pending", wmi.capability(self.tmp).message)
         self.secure.write_bytes(bytes(5))
         self.assertIn("Secure Boot", wmi.capability(self.tmp).message)
-        self.device.side_effect = ValueError("wrong BIOS")
+        self.device.side_effect = ValueError("missing ATK")
         self.assertFalse(wmi.capability(self.tmp).candidate)
         self.kmod.assert_not_called()
 
@@ -338,18 +346,41 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(state.can_enroll or state.ready or state.can_prepare)
         self.kmod.assert_not_called()
 
-    def test_mismatched_board_or_bios_never_offers_setup(self):
+    def fixture_interface(self):
+        bus = self.tmp / "bus/wmi/devices" / wmi.GUID
+        bus.mkdir(parents=True)
+        (bus / "object_id").write_text("NB")
+        (bus / "instance_count").write_text("1")
+        uid = bus.parents[2] / "firmware_node/uid"
+        uid.parent.mkdir()
+        uid.write_text("ATK")
+        self.device.side_effect = self.real_check
+        return bus, uid
+
+    def test_atk_interface_without_dmi(self):
+        self.fixture_interface()
+        self.assertTrue(wmi.capability(self.tmp).ready)
+        self.kmod.assert_not_called()
+
+    def test_atk_interface_on_unlisted_hardware(self):
+        self.fixture_interface()
         dmi = self.tmp / "class/dmi/id"
         dmi.mkdir(parents=True)
-        for name, value in dict(sys_vendor="ASUS", product_name="ProArt PX13 HN7306EA",
-                                board_name="HN7306EA", bios_version="HN7306EA.315").items():
-            (dmi / name).write_text(value)
-        self.device.side_effect = self.real_check
-        for key, value in (("bios_version", "HN7306EA.315"), ("board_name", "other")):
-            (dmi / "bios_version").write_text(wmi.BIOS)
-            (dmi / key).write_text(value)
+        for key in ("sys_vendor", "board_name", "product_name", "bios_version"):
+            (dmi / key).write_text("Example")
+        with patch.object(wmi, "FILES", self.tmp / "unprepared"):
+            self.assertTrue(wmi.capability(self.tmp).can_prepare)
+        self.assertTrue(wmi.capability(self.tmp).ready)
+        self.kmod.assert_not_called()
+
+    def test_invalid_atk_never_offers_setup(self):
+        bus, uid = self.fixture_interface()
+        for field, value in ((uid, "OTHER"), (bus / "object_id", "XX"), (bus / "instance_count", "2")):
+            original = field.read_text()
+            field.write_text(value)
             state = wmi.capability(self.tmp)
             self.assertFalse(state.candidate or state.ready or state.can_prepare or state.can_enroll)
+            field.write_text(original)
         self.kmod.assert_not_called()
 
     def test_local_slots_are_kernel_specific(self):
@@ -397,12 +428,12 @@ class PreflightTests(unittest.TestCase):
                 self.fail()
         self.kmod.assert_called_once()
 
-    def test_owned_load_always_unloads_on_exception(self):
+    def emulate_load(self, version):
         self.trust()
         def emulate(cmd, arg):
             if cmd == "/usr/sbin/insmod":
                 self.module.mkdir(parents=True)
-                (self.module / "version").write_text("1.2.0\n")
+                (self.module / "version").write_text(version+"\n")
                 wmi.CONTROL.mkdir()
                 (wmi.CONTROL / "status").touch()
                 (wmi.CONTROL / "request").touch()
@@ -412,12 +443,44 @@ class PreflightTests(unittest.TestCase):
                 wmi.CONTROL.rename(self.tmp/"removed")
             return Mock(returncode=0, stderr="")
         self.kmod.side_effect = emulate
+
+    def test_previous_module_cannot_handle_new_requests(self):
+        self.emulate_load("1.2.0")
+        with self.assertRaises(ValueError):
+            with wmi.loaded():
+                pass
+        self.assertEqual(self.kmod.call_count, 2)
+        self.assertFalse(wmi.CONTROL.exists())
+
+    def test_owned_load_always_unloads_on_exception(self):
+        self.emulate_load("1.5.0")
         with self.assertRaisesRegex(ValueError, "stop"):
             with wmi.loaded():
                 self.assertTrue(wmi.CONTROL.exists())
                 raise ValueError("stop")
         self.assertEqual(self.kmod.call_count, 2)
         self.assertFalse(wmi.CONTROL.exists())
+
+    def test_other_live_table_and_return_size(self):
+        wmi.CONTROL.mkdir()
+        (wmi.CONTROL / "status").write_text("24576 512 24576 98304\n")
+        (wmi.CONTROL / "request").touch()
+        try:
+            receipt = core.LinuxWmiMemory(24576).select(98304)
+        except ValueError as exc:
+            self.fail(str(exc))
+        self.assertEqual(receipt.sizes, {512:512, 24576:24576, 98304:98304})
+        self.assertEqual((wmi.CONTROL / "request").read_bytes(), b"24576 98304\n")
+
+    def test_incomplete_or_inconsistent_table_is_refused(self):
+        wmi.CONTROL.mkdir()
+        status = wmi.CONTROL / "status"
+        for line in ("512 512 1024", "512 512 512 98304", "512 512 770 98304",
+                     "512 1024 512 98304", "512 1024 98304", "0 512 98304",
+                     "98304 98304", "512 0 512 98304", "512 512 98304 131072"):
+            status.write_text(line)
+            with self.assertRaises(ValueError):
+                wmi.read_status()
 
     def test_sysfs_mib_protocol(self):
         wmi.CONTROL.mkdir()

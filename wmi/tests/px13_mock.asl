@@ -57,7 +57,9 @@ DefinitionBlock ("", "SSDT", 2, "TEST", "PX13MOCK", 1)
                 }
                 If (LEqual (FTYP, 9)) { LIVE = Zero }
                 If (LAnd (LEqual (FTYP, 11), LGreater (READ, One))) { LIVE = 2 }
-                If (LEqual (FTYP, 10)) {
+                If (LOr (LEqual (FTYP, 13), LAnd (LEqual (FTYP, 14), LGreater (READ, One)))) {
+                    Local0 = Buffer () {4,0,3,0,1,0,0,0,1,0,8,0,192,0}
+                } ElseIf (LEqual (FTYP, 10)) {
                     If (LEqual (READ, One)) { LIVE = 192 }
                     Local0 = Buffer (64) {10,0,3,0,1,0,0,0,1,0,2,0,4,0,8,0,16,0,32,0,64,0,128,0,192,0}
                 } Else {

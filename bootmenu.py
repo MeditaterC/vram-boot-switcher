@@ -211,9 +211,6 @@ def detect_memory():
             return Memory(table[idx], tuple(core.targets(table)), "atk"), device
         device = core.LinuxMemory()
         state = core.px13_wmi.capability()
-        # The signed extension is restricted to its validated adapter even on multi-GPU hosts.
-        if state.candidate and core.read_text(device.device / "device").lower() != "0x1586":
-            state = core.px13_wmi.Capability(False, False, tr("The extension does not support this device."))
         info = core.linux_options(device, state)
         return Memory(info.current, tuple(info.choices), "amd:" + str(device.device),
                       state if info.wmi else None), device
@@ -377,6 +374,13 @@ def execute(request, *, before_power=None, allow_pending=False):
             device, old, goal, table = KeepMemory(), 0, 0, None
 
         def recheck():
+            # An explicit size still has to match, even if no write was
+            # needed. Only "Keep current" opts out of VRAM validation.
+            if request.size and request.size == menu.memory.current:
+                now, _ = detect_memory()
+                require((now.backend, now.current, now.choices) ==
+                        (menu.memory.backend, request.size, menu.memory.choices),
+                        tr("The boot order, boot entry or VRAM settings changed. Choose again."))
             require(tuple(core.order(fw)) == menu.order and fw.get(core.bootkey(request.index)) == row.plan.record,
                     tr("The boot order or selected entry changed."))
             if row.entry.part:
@@ -385,13 +389,11 @@ def execute(request, *, before_power=None, allow_pending=False):
         def finish():
             recheck()
             require(core.bootnext(fw) == request.index, tr("The one-time boot entry changed."))
-            if before_power:
-                before_power()
             power(request.off)
 
         recheck()
         core.switch(fw, device, row.plan, old, goal, finish, allow_pending=allow_pending,
-                    approved_mib=request.size, expected_sizes=table)
+                    approved_mib=request.size, expected_sizes=table, before_power=before_power)
 
 
 def cli():

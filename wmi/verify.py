@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Verify the local PX13 module signature. Read-only."""
+"""Verify the local ASUS WMI module signature. Read-only."""
 import hashlib
 from pathlib import Path
 import platform
@@ -50,7 +50,7 @@ def verify(signed):
     original = ko[:end-length]
     check(hashlib.sha256(original).hexdigest() == ORIGINAL_SHA256, tr("Module differs from the verified original", "模块内容与已验证的原件不同"))
     check(run("modinfo", "-F", "name", MODULE) == ident.MODULE, "Module name mismatch")
-    check(run("modinfo", "-F", "version", MODULE) == "1.2.0", "Module version mismatch")
+    check(run("modinfo", "-F", "version", MODULE) == ident.VERSION, "Module version mismatch")
     check(run("modinfo", "-F", "vermagic", MODULE).split()[0] == RELEASE, tr("Module kernel version mismatch", "模块内核版本不符"))
     check(run("modinfo", "-F", "signer", MODULE) == CN, tr("Unexpected signer", "签名人不符"))
     check(run("modinfo", "-F", "sig_hashalgo", MODULE) == "sha512", tr("Unexpected module signature algorithm", "模块签名算法不符"))

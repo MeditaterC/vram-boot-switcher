@@ -1,4 +1,4 @@
-"""Ubuntu Secure Boot preflight and lifetime of the paired PX13 UMA module."""
+"""Ubuntu Secure Boot preflight and lifetime of the local ASUS WMI module."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -16,7 +16,6 @@ from ui_language import tr
 from wmi import identity
 
 KERNEL = identity.KERNEL
-BIOS = "HN7306EA.314"
 MODULE = identity.MODULE
 INSTALL = identity.INSTALL
 FILES = identity.slot(KERNEL)
@@ -26,8 +25,8 @@ GUID = "97845ED0-4E6D-11DE-8A39-0800200C9A66"
 SHIM = "605dab50-e046-4300-abb6-3dd810dd8b23"
 EFI = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 X509 = uuid.UUID("a5c059a1-94e4-4aa7-87b5-ab155c2bf072").bytes_le
-# Exact UMA4 layout seen on the 128 GiB HN7306EA.314. This is only a gate.
-# No transition uses the table without another live DSTS inside the module.
+# Preview choices when the AMD driver hides its table at 96 GiB.
+# Every transition also needs the real table returned by ASUS WMI.
 SIZES = (512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304)
 
 
@@ -97,10 +96,7 @@ def checked(path, digest):
 
 
 def check_device(sysdir):
-    dmi = sysdir / "class/dmi/id"
-    for name, value in [("sys_vendor", "ASUS"), ("product_name", "ProArt PX13 HN7306EA"),
-                        ("board_name", "HN7306EA"), ("bios_version", BIOS)]:
-        require((dmi / name).read_text().strip() == value, tr("This device or firmware version does not match the WMI extension."))
+    # Detect the management interface independently of product and BIOS names.
     wmi = sysdir / "bus/wmi/devices" / GUID
     require(wmi.is_dir() and (wmi / "object_id").read_text().strip() == "NB"
             and (wmi / "instance_count").read_text().strip() == "1"
@@ -128,7 +124,7 @@ def capability(sysdir=SYS):
         if not os.path.lexists(FILES):
             require(not any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")),
                     tr("Other MOK changes are pending. Review them first."))
-            return Capability(True, False, tr("Prepare ASUS WMI for the running kernel before enrolling its key."),
+            return Capability(True, False, tr("Prepare the ASUS WMI module for the running kernel before enrolling its public key."),
                               can_prepare=True)
         trusted_install()
         meta = manifest()
@@ -173,7 +169,7 @@ def loaded():
     result = kmod("/usr/sbin/insmod", str(FILES / (MODULE + ".ko")))
     require(result.returncode == 0, tr("Could not load the signed module. Check the kernel, certificate and firmware options.\n") + result.stderr.strip())
     try:
-        require((location / "version").read_text().strip() == "1.2.0" and
+        require((location / "version").read_text().strip() == identity.VERSION and
                 (CONTROL / "status").is_file() and (CONTROL / "request").is_file(),
                 tr("The WMI module interface is incomplete."))
         yield
@@ -189,9 +185,14 @@ def loaded():
 
 def read_status():
     raw = (CONTROL / "status").read_text(encoding="ascii").split()
-    require(len(raw) == 1 + len(SIZES) and all(x.isdecimal() for x in raw), tr("Invalid ASUS WMI state."))
+    # DSTS has a six-byte header and at most 29 words, including Auto.
+    # The module prints the current size followed by explicit sizes only.
+    require(3 <= len(raw) <= (64 - 6) // 2 and all(x.isdecimal() for x in raw),
+            tr("Invalid ASUS WMI state."))
     active, *options = map(int, raw)
-    require(tuple(options) == SIZES and active in options, tr("The ASUS WMI size table did not match. Switch canceled."))
+    require(options == sorted(set(options)) and options[-1] == 96 * 1024
+            and all(n > 0 and n % 512 == 0 for n in options) and active in options,
+            tr("The ASUS WMI size table did not match. Switch canceled."))
     return active, {v: v for v in options}
 
 

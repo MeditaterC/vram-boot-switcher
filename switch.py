@@ -163,7 +163,7 @@ def check_asus_write(mem, receipt, old, new, allow_pending, approved_mib):
 
 
 def switch(fw, mem, plan, old, new, power_action, *, allow_pending=False,
-           approved_mib=None, expected_sizes=None):
+           approved_mib=None, expected_sizes=None, before_power=None):
     """Apply the already checked plan. Roll back only values belonging to this transaction."""
     require((plan is None) == (fw is None), tr("Incomplete boot plan."))
     if plan:
@@ -178,8 +178,10 @@ def switch(fw, mem, plan, old, new, power_action, *, allow_pending=False,
         if plan:
             require(fw.get(bootkey(plan.index)) == plan.record, tr("Boot entry readback mismatch."))
             require(bootnext(fw) is None, tr("Another BootNext request was detected."))
-            queued = True
             fw.next(plan.index)
+            # A failed provider preflight may have found another caller's
+            # identical BootNext. Only undo a write that we completed.
+            queued = True
             require(bootnext(fw) == plan.index, tr("BootNext readback failed."))
             require(fw.get("BootOrder") == old_order, tr("The boot order changed."))
         if expected_sizes is not None:
@@ -196,6 +198,11 @@ def switch(fw, mem, plan, old, new, power_action, *, allow_pending=False,
                 pending = check_asus_write(mem, receipt, old, new, allow_pending, approved_mib)
             else:
                 require(mem.current() == new, tr("UMA readback mismatch."))
+        # The desktop's preferences acknowledgement can take several seconds.
+        # Perform the final VRAM and UEFI checks after that wait, including on
+        # the deferred ASUS path. A failed check still rolls back the request.
+        if before_power:
+            before_power()
         if expected_sizes is not None or isinstance(receipt, AsusWrite):
             last, sizes = mem.probe()
             require(sizes == (expected_sizes if expected_sizes is not None else receipt.sizes),
@@ -409,8 +416,7 @@ def find_amd(sysdir, *, status=False):
         if (dev / "uma/carveout_options").is_file() and (dev / "uma/carveout").is_file():
             eligible.append(dev)
     if not eligible and not status and px13_wmi.capability(sysdir).candidate:
-        eligible = [d for d in devices if read_text(d / "device").lower() == "0x1586"
-                    and int(read_text(d / "mem_info_vram_total")) == WMI_SIZE * 2**20]
+        eligible = [d for d in devices if int(read_text(d / "mem_info_vram_total")) == WMI_SIZE * 2**20]
     return exactly(eligible or (devices if status else []), tr("Could not identify a single device with adjustable VRAM."))
 
 
@@ -505,10 +511,12 @@ def linux_options(mem, state=None):
         current = table.get(idx)
         require(current in native, tr("Could not verify the current VRAM size. Check VRAM before trying again. No changes were submitted."))
         require(active <= max(native) * 2**20, tr("Reported VRAM exceeds the size table. Could not verify the current size."))
-    wmi = wmi and current in px13_wmi.SIZES
+    # Driver sizes are preview candidates. WMI must independently report
+    # both endpoints, in the same units, before a request can be submitted.
+    wmi = wmi and 0 < current <= WMI_SIZE and current % 512 == 0
     choices = sorted(set(native + [WMI_SIZE])) if wmi else native
     if wmi and at_96:
-        choices = [n for n in choices if n in px13_wmi.SIZES]
+        choices = [n for n in choices if 0 < n <= WMI_SIZE and n % 512 == 0]
     return LinuxOptions(current, native, choices, wmi)
 
 

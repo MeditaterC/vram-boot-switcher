@@ -1,104 +1,87 @@
+<img src="assets/uma-boot-switch.svg" align="right" width="56" height="56" alt="">
+
 # VRAM & Boot Switcher
 
-[English](README.md) · 简体中文 · [下载最新版](https://github.com/MeditaterC/vram-boot-switcher/releases/latest)
+[English](README.md) · 简体中文 · [下载 v1.5.0](https://github.com/MeditaterC/vram-boot-switcher/releases/tag/v1.5.0) · [校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/SHA256SUMS)
 
-在 Linux 和 Windows 上一次选好预留显存和下一次启动的系统，随后重启或关机。适合在 AMD Strix Halo 等统一内存设备上，为不同工作负载切换显存分配。没有兼容的显存接口时，仍可单独选择 UEFI 启动项。
+**一次选好下次启动的系统和预留显存，随后重启或关机。** 例如，进入 Windows 做 GPU 运算时预留 64 GiB，回到 Linux 时改为 512 MiB。程序会分别记住各启动项的设置。也可以留在当前系统调整显存，或只切换启动项。
 
-例如，从 Linux 重启到 Windows 时预留 64 GiB 显存，下次回 Linux 时改为 512 MiB。也可以留在当前系统，只改变显存容量。
+| Windows · WinForms | Linux · GTK 4 |
+| --- | --- |
+| ![Windows 窗口选择 Windows Boot Manager、64 GiB、重启](docs/windows.png) | ![Linux 窗口选择 Windows Boot Manager、64 GiB、重启](docs/linux.png) |
 
-![Linux 选择窗口示例，同时指定 Windows 和 64 GiB 预留显存](docs/linux.png)
+截图使用模拟启动项，Windows 窗口由 Mono 渲染。系统显示语言为简体中文时使用中文，其他语言（含繁体中文）使用英文。启动项名称保留固件原文。
 
-## 支持范围
+**1.5.0 更新** · 两端共用图标、选项顺序和操作名称。Windows 窗口适配系统缩放和小屏幕。两端保存偏好后都会复核启动目标，写入被拒绝时会保留其他程序设置的启动计划。
 
-| 功能 | Linux | Windows |
+## 选择下载版本
+
+| 平台 | 文件 | 显存功能 |
 | --- | --- | --- |
-| 选择下一次启动入口 | 读取 UEFI 变量，使用 efibootmgr | Windows 固件变量接口 |
-| 可选的显存调整 | amdgpu UMA 档位 | 支持容量查询的华硕 ATKACPI 设备 |
-| 设置记忆 | 当前用户的配置文件 | 当前用户的注册表 |
-| 安装形式 | 通用 DEB 包 | 单文件 EXE |
+| Windows | [UMA-Boot-Switch.exe](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/UMA-Boot-Switch.exe) | 支持通过华硕 ATKACPI 返回兼容档位表的设备 |
+| Debian / Ubuntu | [uma-boot-switch_1.5.0-1_all.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/uma-boot-switch_1.5.0-1_all.deb) | 使用 amdgpu 提供的 UMA 档位 |
+| 开启 Secure Boot 的 Ubuntu amd64 | [uma-boot-switch-asus_1.5.0-1_amd64.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/uma-boot-switch-asus_1.5.0-1_amd64.deb) | 原生档位及可选的 96 GiB 华硕 WMI 模块 · [安装指南](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/安装与验证.md) |
 
-**启动项仅对下一次开机生效。** 显存设置可能保留到下一次修改。实际容量取决于驱动和固件。系统界面语言为简体中文时显示中文，其他语言（含繁体中文）显示英文。固件里的启动项名称保留原文。截图使用模拟数据。
+> [!WARNING]
+> **当 amdgpu 没有提供 96 GiB 档位时，Linux 扩展版通过华硕专属 WMI 接口切入或离开这一档位。** 该路径仅在 ASUS ProArt PX13 HN7306EA、BIOS 314（`HN7306EA.314`）、Ryzen AI Max+ 395、Radeon 8060S、128 GiB 统一内存的组合上做过真机测试。**其他设备或配置的使用者请自行承担风险。** 程序不再按型号或 BIOS 版本设白名单。窗口显示的是 WMI 候选档位，授权后模块会读取实时档位表。若当前档位或目标档位缺失，或操作中档位表发生变化，程序会停止。
 
-## 开始使用
+所有版本都需要访问 UEFI 启动变量。没有兼容的显存接口时，仍可单独选择启动项。下载后请核对本版的 [SHA-256 校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/SHA256SUMS)。
 
-1. 在「下次启动」中选目标。固件名称相同的项目用 Boot 编号区分。当前入口带有「当前」标记。第一次打开优先选择当前启动项。如果无法识别当前入口，需要手动选择。
-2. 选择「预留显存」。首次使用默认「保持不变」。没有兼容显存接口的电脑也可以只切换启动项。列表只显示驱动或兼容扩展提供的档位。
-3. 选择「重启」或「关机」。关机时也会安排下次开机的目标。使用移动硬盘上的系统时请保持连接。
-4. 先保存工作。Linux 点「授权并重启」或「授权并关机」，通过系统认证并核对设备后直接执行。Windows 需要先通过 UAC 才能读取固件入口，点「立即重启」或「立即关机」就执行。没有额外的确认框。取消或关闭选择窗口不会提交变更。
+- **Windows** 需要 .NET Framework 4.7.2 或更高版本。从可信目录运行未签名的单文件 EXE，通过 UAC 授权即可。无需安装程序、Python 或 PowerShell。
+- **Linux 通用版** 需要 Python 3.10+、GTK 4、libadwaita 1.4+、systemd 和 polkit。在下载目录运行下方命令，然后从应用菜单打开「显存与系统切换」。无需内核模块或 MOK 登记。
+- **华硕 WMI 扩展版** 需要当前内核的头文件。Linux 两个版本只装一个。扩展包提供源码，用户主动选择准备后才会在本机编译签名。1.5.0 更新了模块，即使旧版公钥已登记，也需要[重新准备模块并登记新公钥](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/安装与验证.md)。请保持 Secure Boot 开启。
 
-## 设置记忆位置
+```bash
+sudo apt install ./uma-boot-switch_1.5.0-1_all.deb
+```
+
+## 使用方法
+
+1. 选择「下次启动」。当前入口带「当前」标记，同名入口用 Boot 编号区分。首次打开时，如果程序无法识别当前启动项，请手动选择。
+2. 选择「预留显存」。新目标默认「保持不变」。切换目标时，会恢复该目标上次保存的显存和电源选项。
+3. 选择「重启」或「关机」。关机也会设置下次开机的目标。使用移动硬盘上的系统时请保持连接。
+4. **点击「立即重启」或「立即关机」前，请先保存工作。** Linux 在点击后请求管理员授权，Windows 在打开程序时请求授权。校验完成后立即执行，无二次确认。取消或关闭选择窗口会放弃本次编辑。
+
+### 哪些设置会保留
+
+- 程序使用 [UEFI BootNext](https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html) 指定下一次启动项，选择当前系统也一样。程序会核对所选记录、GPT 所在分区和启动顺序，保持 `BootOrder` 不变。若已有其他一次性启动计划，程序会停止。
+- 多个系统如果共用一个 GRUB、systemd-boot 或 Windows Boot Manager 入口，仍需在对应的启动管理器内选择。固件可能跳过快捷键菜单，也可能在目标无法加载时按原顺序启动。
+- **显存设置可能持续到下一次修改。** 华硕固件接受请求后，有时直到下次开机才报告新值。请在启动后复核显存。若写入、回读或电源请求报告失败，程序会尝试回退本次变更。系统关机被阻止或固件延迟生效时，回退可能不完整，请先核实显存和 `BootNext` 再重试。
+
+### 设置记忆位置
 
 | 版本 | 当前用户的配置位置 | 记录内容 |
 | --- | --- | --- |
-| Windows 单文件 EXE | 注册表 `HKEY_CURRENT_USER\Software\UmaBootSwitch` | `Last-…` 按来源入口记录上次目标，`Target-…` 按目标入口记录显存容量（MiB）及重启或关机。 |
-| Linux 通用版和华硕 WMI 扩展版 | 默认 `~/.config/uma-boot-switch/preferences.json`。设置了 `XDG_CONFIG_HOME` 时使用 `$XDG_CONFIG_HOME/uma-boot-switch/preferences.json`。 | `last` 保存各来源上次选择的目标，`profiles` 按目标保存 `mib` 和 `poweroff`。 |
+| Windows 单文件 EXE | 注册表 `HKEY_CURRENT_USER\Software\UmaBootSwitch` | `Last-…` 按来源保存上次目标，`Target-…` 按目标保存显存容量（MiB）和电源操作。 |
+| Linux 通用版和扩展版 | 默认 `~/.config/uma-boot-switch/preferences.json`。设置了 `XDG_CONFIG_HOME` 时使用 `$XDG_CONFIG_HOME/uma-boot-switch/preferences.json`。 | `last` 按来源保存目标，`profiles` 按目标保存 `mib` 和 `poweroff`。 |
 
-Windows 程序旁边没有配置文件。两种 Linux 版本共用同一份用户配置，Windows 和 Linux 之间不自动同步。取消窗口不保存修改。清除偏好不会撤销已生效的显存设置、引导计划或已登记的证书。
+只保存本次提交的目标。程序通过启动编号和启动项内容摘要区分同名入口与复用的编号。已消失的档位回到「保持不变」。EXE 旁没有配置文件。Windows 和 Linux 按用户分别记忆，不自动同步。打开程序不会自动执行。清除偏好不会撤销固件设置或已登记的公钥。
 
-### 记忆规则
+## 只读检查和源码构建
 
-- 每个来源启动项记住上次的目标，每个目标分别记住容量和电源操作。窗口中切换目标会暂存本次编辑，只有提交的目标会保存到磁盘。
-- 记录使用启动编号和完整启动项内容的摘要，重排顺序不会串用设置。同名入口、复用旧编号的新入口分别处理。已消失的档位回到「保持不变」。
-- 首次升级没有旧版历史记录。程序不会根据系统名称猜测容量。保存的选择只预填界面，打开程序不会自动执行。
-
-## 工作范围
-
-读取固件 BootOrder 和 BootCurrent，列出能解析的、已启用的引导入口。核对 GPT 启动分区的标识和几何信息。没有 GPT 分区的条目按固件设备路径识别。不会遍历磁盘创建入口或修改启动文件。共用一个 GRUB、systemd-boot 或 Windows Boot Manager 入口的多个系统仍由该启动管理器内部选择。
-
-选当前系统也显式指定它的 [BootNext](https://manpages.ubuntu.com/manpages/noble/man8/efibootmgr.8.html)。每次只请求引导一次，执行前后核对 BootOrder 保持不变。若已存在其他一次性计划、磁盘在授权期间断开或配置变化则停止。固件实际能否加载目标、是否显示快捷键菜单取决于设备。外设断开、启动文件损坏或固件忽略请求时，系统可能按原顺序启动。
-
-Linux 原生显存支持来自 amdgpu 的 UMA 接口。Windows 探测兼容的华硕 ACPI 容量表。通用安装包不带内核模块。不同厂商或驱动开放的功能各有不同。未查到唯一可用的接口时保留显存。更改显存可能持续至再次设置。若华硕接口接受请求后仍显示原值，程序会在档位表稳定且多次核实读数后继续，开机后请核对实际容量。
-
-若写入、回读或电源请求报告失败，程序会尝试撤销本次操作。已由系统接受的电源请求又被其他程序阻止、断电或固件延迟应用时，无法保证回退。此时先检查显存和 BootNext，再决定是否重试。
-
-## 安装
-
-**[华硕 WMI 扩展版](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.4.1/uma-boot-switch-asus_1.4.1-1_amd64.deb) 使用华硕专属 WMI 固件接口，仅在 ASUS ProArt PX13 HN7306EA、BIOS 314（`HN7306EA.314`）、128 GiB 内存组合上实测过。** 它支持切入或离开 96 GiB 档位，其他机型和固件版本会被拦截。请先阅读[本地编译、签名及登记说明](安装与验证.md)。
-
-两种公开 Linux 版本和原有私有签名版互斥。已经能正常使用私有版的用户可保留原包。改用公开扩展版需在自己的电脑上准备模块并登记新的公钥。
-
-**Linux 通用包**适用于有 systemd、efibootmgr、lsblk、polkit、GTK 4、libadwaita 1.4+ 和 Python 3.10+ 的 Debian 系发行版。在包所在目录运行以下命令，然后从应用菜单打开「显存与系统切换」。通用包不包含签名模块，也不要求登记 MOK。有关特定设备的 96 GiB 扩展，请参阅 [WMI 模块说明](wmi/README.md)。
-
-```bash
-sudo apt install ./uma-boot-switch_1.4.1-1_all.deb
-```
-
-**Windows 单文件版**只需要 `UMA-Boot-Switch.exe`。可单独复制到可信目录，双击后通过 UAC，程序读取启动列表并显示选择窗口。需要 .NET Framework 4.7.2 或以上。无需 Python、PowerShell、额外 DLL 或解压安装。只要关闭选择窗口，就不会提交设置。
-
-本版使用 [Windows 固件变量读取接口](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfirmwareenvironmentvariableexw) 和 [系统存储管理接口](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-partition) 核对启动项和分区，提交时只会写一次性启动变量。程序未做 Authenticode 代码签名。请从可信位置获取并核对校验值。
-
-## 只读检查
-
-在 Linux 源代码目录或已安装的程序目录运行。先查看实际编号，再按需要预览。以下命令都不会写入或请求电源操作。
+以下 Linux 命令均为只读，示例中的 `0001` 请换成实际启动编号。命令行只有同时指定 `--boot` 和 `--apply` 才会写入，不保存图形界面偏好。
 
 ```bash
 python3 -I -S -B switch.py
-python3 -I -S -B switch.py --boot 0001
+python3 -I -S -B switch.py --status
 python3 -I -S -B switch.py --boot 0001 --target-mib 512 --poweroff
 ```
 
-Linux 查看本次启动显存可用 `python3 -I -S -B switch.py --status`。命令行只有显式指定 `--boot` 和 `--apply` 才会执行，无交互确认。命令行不修改图形界面的偏好。
+在仓库根目录以普通用户运行。构建 Windows 单文件需要 Mono、mcs、.NET Framework 4.7.2 引用程序集、Python 3、Pillow、rsvg-convert、cpp 和 x86_64-w64-mingw32-windres。
 
+| 任务 | 命令 |
+| --- | --- |
+| 构建 Linux 通用包 | `python3 -I -B build_ubuntu.py` |
+| 构建两个 Linux 安装包 | `python3 -I -B build_ubuntu.py --with-wmi` |
+| 构建 Windows 单文件 | `bash windows/build.sh` |
+| 测试 Python 逻辑和安装包 | `python3 -B -m unittest -q` |
+| 使用 PyGObject 和 gtk4-broadwayd 测试 GTK | `python3 -I -B wmi/tests/headless.py` |
+| 使用 Mono 测试 Windows 逻辑 | `python3 -I -B windows/test.py` |
+| 使用 Xvfb、xauth 和 libgdiplus 测试 WinForms | `xvfb-run -a python3 -I -B windows/test.py --gui` |
 
-## 从源码构建
+自动化测试使用模拟设备。WinForms 测试覆盖 100% 至 400% 的缩放、小屏幕和反复切换 DPI。1.5.0 试用版也已在原生 Windows 上验证缩放。最终构建的 UAC、跨屏切换、固件写入和电源操作尚未在原生 Windows 上复测。
 
-在仓库根目录使用普通用户执行。打包和测试不会申请重启、写入显存或登记密钥。
+## 许可
 
-| 任务 | 命令 | 环境 |
-| --- | --- | --- |
-| 构建 Linux 通用包 | `python3 -I -B build_ubuntu.py` | Python 3.10+，标准库 |
-| 同时构建两个 Linux 包 | `python3 -I -B build_ubuntu.py --with-wmi` | 无需提供已签名模块或公钥 |
-| 构建 Windows 单文件 | `bash windows/build.sh` | Mono 开发工具、mcs、.NET Framework 4.7.2 引用程序集 |
-| 测试 Python 逻辑和打包 | `python3 -B -m unittest -q` | Linux，Python 3.10+ |
-| 测试 Linux 窗口 | `python3 -I -B wmi/tests/headless.py` | GTK 4、gtk4-broadwayd、PyGObject、libadwaita |
-| 测试 Windows 逻辑 | `python3 -I -B windows/test.py` | Linux、Python 3、Mono |
-| 测试 Windows 窗口 | `xvfb-run -a python3 -I -B windows/test.py --gui` | 另需 Xvfb、xauth 和 libgdiplus |
-
-两个安装文件输出到仓库根目录。Windows 单文件的源代码在 [windows](windows/) 中。C# 测试使用模拟设备、模拟偏好和测试用 EFI 数据，不调用 Windows 真实固件。当前版本通过了 Mono 离屏测试，仍需在原生 Windows 上验证实际引导行为。
-
-## 可选扩展和许可
-
-[华硕 WMI 扩展](wmi/)仅支持已校验的特定配置。公开扩展包提供驱动源码和本地准备工具，不附带已签名模块、密钥或硬件日志。通用构建无需该扩展。
-
-- 用户态主体、Windows 单文件程序及根目录文档采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。该许可对 Anthropic 等指定主体设有限制。其他符合条款的使用者可以商用、修改和分发，分发时须保留许可声明和第 2 节的限制。
-- [wmi/](wmi/) 中的内核模块、构建工具和测试代码单独采用 [GPL-2.0-only](wmi/COPYING)。MITNC-1.0 的限制不适用于该目录。
+- 用户态应用及 `wmi/` 以外的项目文件采用 [MITNC-1.0（MIT + NO CLAUDE）](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/LICENSE)。第 2 节限制 Anthropic 等指定主体。其他符合条款的使用者可以商用、修改和分发，须遵守许可声明及再分发条件。
+- [wmi/ 中的内核模块、构建工具和测试代码](https://github.com/MeditaterC/vram-boot-switcher/tree/v1.5.0/wmi) 单独采用 [GPL-2.0-only](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/wmi/COPYING)。MITNC-1.0 的限制不适用于该目录。

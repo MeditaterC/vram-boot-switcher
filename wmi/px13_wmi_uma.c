@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * ProArt PX13 BIOS 314 only. The only writable operation is a transition
+ * ASUS ATK WMI. The only writable operation is a transition
  * to/from 96 GiB and, on failure, restoration of this transaction's old value.
  * No module parameters, raw WMI calls from userspace, or writes on load/exit.
  */
@@ -9,7 +9,6 @@
 #include <linux/capability.h>
 #include <linux/mutex.h>
 #include <linux/acpi.h>
-#include <linux/dmi.h>
 #include <linux/init.h>
 #include <linux/kobject.h>
 #include <linux/module.h>
@@ -22,22 +21,16 @@
 
 #define PX13_VRAM_DEVICE 0x000600C4U
 
-static const u32 uma4[] = { 512, 1024, 2048, 4096, 8192,
-			    16384, 32768, 65536, 98304 };
+/* Pin the first live table for this load, independent of model or board. */
+static struct px13_uma initial;
 static struct kobject *uma_dir;
 static DEFINE_MUTEX(uma_lock);
 static u32 previous_mib, requested_mib;
 static bool attempted, accepted;
 
-static int __init check_platform(void)
+static int __init check_interface(void)
 {
 	const char *uid;
-
-	if (!dmi_match(DMI_SYS_VENDOR, "ASUS") ||
-	    !dmi_match(DMI_PRODUCT_NAME, "ProArt PX13 HN7306EA") ||
-	    !dmi_match(DMI_BOARD_NAME, "HN7306EA") ||
-	    !dmi_match(DMI_BIOS_VERSION, "HN7306EA.314"))
-		return -ENODEV;
 
 	if (wmi_instance_count(ASUS_WMI_MGMT_GUID) != 1)
 		return -ENODEV;
@@ -77,17 +70,25 @@ static int read_status(struct px13_uma *out)
 		goto out;
 	}
 	ret = px13_decode(obj->buffer.pointer, obj->buffer.length, out);
-	if (!ret && (!out->current_mib || out->count != ARRAY_SIZE(uma4) ||
-		     memcmp(uma4, out->available_mib, sizeof(uma4))))
+	/* The decoder verifies sorted, unique sizes in 512 MiB units. A
+	 * transition needs an explicit current size, 96 GiB and a return size.
+	 */
+	if (!ret && (!out->current_mib || out->count < 2 ||
+		     out->available_mib[out->count - 1] != PX13_LIMIT_MIB))
+		ret = -EPROTO;
+	if (!ret && initial.count &&
+	    (initial.count != out->count ||
+	     memcmp(initial.available_mib, out->available_mib,
+		    initial.count * sizeof(u32))))
 		ret = -EPROTO;
 	if (ret)
-		pr_err_ratelimited("invalid or unsupported UMA4 status\n");
+		pr_err_ratelimited("invalid or unsupported UMA status\n");
 out:
 	kfree(output.pointer);
 	return ret;
 }
 
-/* BIOS 314 WMNB.DEVS copies IIA1 into SUBS and returns integer 1 on success.
+/* ASUS WMNB.DEVS copies IIA1 into SUBS and returns integer 1 on success.
  * IIA1 is measured in 512 MiB units. Never pass an amdgpu index here.
  */
 static int set_capacity(u32 mib)
@@ -138,10 +139,10 @@ static u32 lookup(const char *data, size_t n)
 	char text[12];
 	unsigned int i;
 
-	for (i = 0; i < ARRAY_SIZE(uma4); i++)
-		if (scnprintf(text, sizeof(text), "%u", uma4[i]) == n &&
+	for (i = 0; i < initial.count; i++)
+		if (scnprintf(text, sizeof(text), "%u", initial.available_mib[i]) == n &&
 		    !memcmp(data, text, n))
-			return uma4[i];
+			return initial.available_mib[i];
 	return 0;
 }
 
@@ -223,14 +224,15 @@ static int __init px13_uma_init(void)
 	struct px13_uma live;
 	int ret;
 
-	ret = check_platform();
+	ret = check_interface();
 	if (ret) {
-		pr_err("expected PX13 HN7306EA BIOS 314 and ASUS ATK WMI\n");
+		pr_err("expected ASUS ATK WMI with one management instance\n");
 		return ret;
 	}
 	ret = read_status(&live);
 	if (ret)
 		return ret;
+	initial = live;
 	uma_dir = kobject_create_and_add(KBUILD_MODNAME, kernel_kobj);
 	if (!uma_dir)
 		return -ENOMEM;
@@ -250,5 +252,5 @@ module_init(px13_uma_init);
 module_exit(px13_uma_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("PX13 HN7306EA BIOS 314 guarded 96 GiB UMA transition");
-MODULE_VERSION("1.2.0");
+MODULE_DESCRIPTION("ASUS ATK WMI 96 GiB UMA transition");
+MODULE_VERSION("1.5.0");
