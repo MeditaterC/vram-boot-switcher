@@ -237,10 +237,15 @@ class TestArtifacts(unittest.TestCase):
 
     def test_asus_setup_guides_are_complete_in_both_languages(self):
         for locale, guide, label, risk in (
-                ("-en", "ASUS-WMI.md", "Prepare ASUS WMI module", "at your own risk"),
-                ("", "安装与验证.md", "准备华硕 WMI 模块", "自行承担风险")):
+                ("-en", "ASUS-WMI.md", "Set up ASUS WMI and MOK", "at your own risk"),
+                ("", "安装与验证.md", "设置华硕 WMI 与 MOK", "自行承担风险")):
             body = (deb.ROOT / guide).read_text(encoding="utf-8")
             self.assertIn(label, body)
+            self.assertIn("same terminal" if locale else "同一终端", body)
+            self.assertIn("Resume…" if locale else "继续…", body)
+            self.assertIn("1.5.1-1", body)
+            self.assertIn("BootNext", body)
+            self.assertIn("BootOrder", body)
             self.assertIn(risk, body)
             for step in ("prepare", "enroll"):
                 image = f"docs/wmi-{step}{locale}.png"
@@ -251,9 +256,14 @@ class TestArtifacts(unittest.TestCase):
     def test_release_guides_describe_scope_and_risk(self):
         for filename, warning in (("README.md", "at your own risk"), ("README.zh-CN.md", "自行承担风险")):
             guide = (deb.ROOT / filename).read_text(encoding="utf-8")
-            for text in (warning, "HN7306EA.314", "128 GiB", "96 GiB", "WMI", "v1.5.0"):
+            for text in (warning, "HN7306EA.314", "128 GiB", "96 GiB", "WMI", "v1.5.1"):
                 self.assertIn(text, guide)
             self.assertNotIn("1.4.1", guide)
+            for artifact in (deb.DEST.name, deb.GENERIC.name, "UMA-Boot-Switch.exe", "SHA256SUMS"):
+                self.assertIn("/releases/download/v1.5.1/" + artifact + ")", guide)
+            self.assertIn("BootNext", guide)
+            self.assertIn("Enroll MOK", guide)
+            self.assertNotIn("1.5.0-", guide)
 
     def test_package_contents(self):
         self.check_archive(deb.generic_package(), deb.GENERIC_CONTROL, deb.GENERIC_DATA)

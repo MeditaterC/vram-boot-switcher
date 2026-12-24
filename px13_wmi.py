@@ -37,6 +37,7 @@ class Capability:
     message: str
     can_enroll: bool = False
     can_prepare: bool = False
+    pending_mok: bool = False
 
 
 def manifest():
@@ -124,7 +125,7 @@ def capability(sysdir=SYS):
         if not os.path.lexists(FILES):
             require(not any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")),
                     tr("Other MOK changes are pending. Review them first."))
-            return Capability(True, False, tr("Prepare the ASUS WMI module for the running kernel before enrolling its public key."),
+            return Capability(True, False, tr("Set up ASUS WMI and submit its MOK public key in one terminal."),
                               can_prepare=True)
         trusted_install()
         meta = manifest()
@@ -133,9 +134,10 @@ def capability(sysdir=SYS):
         if not enrolled((variables / ("MokListRT-" + SHIM)).read_bytes()[4:], der):
             if any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")):
                 if pending_verified(variables):
-                    return Capability(True, False, tr("Public key submitted. Restart into Linux when ready and confirm Enroll MOK."))
+                    return Capability(True, False, tr("Public key submitted. Restart into Linux when ready and confirm Enroll MOK."),
+                                      pending_mok=True)
                 raise ValueError(tr("A MOK request is pending. Check the list before submitting another request."))
-            return Capability(True, False, tr("Enroll the VRAM module’s public key first."), True)
+            return Capability(True, False, tr("Enroll the signed module’s public key to finish setup."), True)
     except (OSError, ValueError) as exc:
         return Capability(True, False, str(exc))
     return Capability(True, True, tr("Certificate enrolled. Live VRAM options will be checked after authorization."))

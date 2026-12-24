@@ -61,7 +61,7 @@ class LanguageTests(unittest.TestCase):
         parser = ConfigParser(interpolation=None)
         parser.read(ROOT / "显存与系统切换-扩展.desktop", encoding="utf-8")
         action = parser["Desktop Action EnrollMOK"]
-        self.assertEqual(ui.ZH_CN.get("Prepare ASUS WMI module"), "准备华硕 WMI 模块")
-        self.assertEqual(action["Name"], "Prepare ASUS WMI module or enroll MOK certificate")
-        self.assertEqual(action["Name[zh_CN]"], "准备华硕 WMI 模块或登记 MOK 公钥证书")
-        self.assertIn('tr("Prepare ASUS WMI module")', (ROOT / "picker.py").read_text())
+        self.assertEqual(ui.ZH_CN.get("ASUS WMI and MOK"), "华硕 WMI 与 MOK")
+        self.assertEqual(action["Name"], "Set up ASUS WMI and MOK")
+        self.assertEqual(action["Name[zh_CN]"], "设置华硕 WMI 与 MOK")
+        self.assertIn('tr("ASUS WMI and MOK")', (ROOT / "picker.py").read_text())

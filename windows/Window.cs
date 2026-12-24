@@ -13,8 +13,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("VRAM & Boot Switcher")]
 [assembly: AssemblyDescription("Choose the next boot entry, reserved VRAM and power action")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 MeditaterC. MITNC-1.0. See embedded LICENSE.")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
+[assembly: AssemblyFileVersion("1.5.1.0")]
 
 namespace UmaBoot {
     sealed class Selector : Form {

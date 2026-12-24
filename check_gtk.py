@@ -51,7 +51,7 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
         assert size.get_model().get_string(0) == (("保持不变" if chinese else "Keep current") + " · 512 MiB"
                                                   if gpu else ("不可用" if chinese else "Unavailable"))
         assert note.get_visible() == (pending is not None)
-        assert register.get_label() == ("登记…" if chinese else "Enroll…")
+        assert register.get_label() == ("设置…" if chinese else "Set up…")
         assert window.get_default_widget() == cancel
         assert all("PX13" not in str(getattr(w, "get_label", lambda: "")()) for w in widgets(window))
         assert go.get_sensitive() == (current is not None and pending is None)
@@ -59,7 +59,12 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
         assert not off.get_active() and go.get_label() == ("立即重启" if chinese else "Restart now")
         if pending is not None:
             go.emit("clicked")
-            assert not result and "Boot0004" in note.get_text()
+            assert not result and core.bootkey(pending) in note.get_text()
+            if state:
+                assert "Enroll MOK" in note.get_text() and "Ubuntu" in note.get_text()
+                size.set_selected(9)
+                assert "Enroll MOK" in note.get_text() and core.bootkey(pending) in note.get_text()
+                assert not go.get_sensitive()
             return
         if current is None:
             boot.set_selected(3)
@@ -77,10 +82,13 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
                     assert not note.get_visible() and register.get_tooltip_text() == state.message
                 else:
                     assert note.get_visible() and note.get_text() == state.message
-            if state.can_prepare:
-                assert register.get_label() == ("准备…" if chinese else "Prepare…")
-                titles = [w.get_title() for w in widgets(window) if hasattr(w, "get_title")]
-                assert ("准备华硕 WMI 模块" if chinese else "Prepare ASUS WMI module") in titles
+            if state.can_prepare or state.can_enroll:
+                label = ("设置…" if chinese else "Set up…") if state.can_prepare else ("继续…" if chinese else "Resume…")
+                assert register.get_label() == label
+                title = "华硕 WMI 与 MOK" if chinese else "ASUS WMI and MOK"
+                row, = [w for w in widgets(window) if hasattr(w, "get_title") and w.get_title() == title]
+                assert row.get_visible()
+                assert ("公钥" if chinese else "key") in row.get_subtitle()
             register.emit("clicked")
             assert result == ([picker.ENROLL_MOK] if state.can_enroll or state.can_prepare else [])
             result.clear()
@@ -122,4 +130,8 @@ with tempfile.TemporaryDirectory() as tmp:
     verify(None, Path(tmp), gpu=False)
     verify(None, Path(tmp), current=None)
     verify(None, Path(tmp), pending=4)
-print("GTK OK, 8 configurations", os.environ.get("LANGUAGE") or os.environ.get("LANG"))
+    from types import SimpleNamespace
+    pending = SimpleNamespace(ready=False, can_enroll=False, can_prepare=False,
+                              pending_mok=True, message="Enroll MOK")
+    verify(pending, Path(tmp), pending=1)
+print("GTK OK, 9 configurations", os.environ.get("LANGUAGE") or os.environ.get("LANG"))

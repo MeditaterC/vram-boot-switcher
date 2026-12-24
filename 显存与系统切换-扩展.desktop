@@ -28,8 +28,8 @@ Name[zh_Hans]=只读检查当前显存
 Exec=/usr/bin/python3 -I -S -B -X utf8 /usr/lib/uma-boot-switch-asus/launcher.py --status
 
 [Desktop Action EnrollMOK]
-Name=Prepare ASUS WMI module or enroll MOK certificate
-Name[zh_CN]=准备华硕 WMI 模块或登记 MOK 公钥证书
-Name[zh_SG]=准备华硕 WMI 模块或登记 MOK 公钥证书
-Name[zh_Hans]=准备华硕 WMI 模块或登记 MOK 公钥证书
+Name=Set up ASUS WMI and MOK
+Name[zh_CN]=设置华硕 WMI 与 MOK
+Name[zh_SG]=设置华硕 WMI 与 MOK
+Name[zh_Hans]=设置华硕 WMI 与 MOK
 Exec=/usr/bin/python3 -I -S -B -X utf8 /usr/lib/uma-boot-switch-asus/launcher.py --enroll-mok

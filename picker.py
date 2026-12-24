@@ -125,9 +125,9 @@ def linux_widgets(prefs, callback):
     size.set_tooltip_text(mem.subtitle)
     size.add_prefix(Gtk.Image.new_from_icon_name("video-display-symbolic"))
     group.add(size)
-    enroll = Adw.ActionRow(title=tr("Enroll MOK certificate"))
+    enroll = Adw.ActionRow(title=tr("ASUS WMI and MOK"))
     enroll.add_prefix(Gtk.Image.new_from_icon_name("dialog-password-symbolic"))
-    register = Gtk.Button(label=tr("Enroll…"), valign=Gtk.Align.CENTER)
+    register = Gtk.Button(label=tr("Set up…"), valign=Gtk.Align.CENTER)
     enroll.add_suffix(register)
     enroll.set_activatable_widget(register)
     group.add(enroll)
@@ -175,18 +175,21 @@ def linux_widgets(prefs, callback):
         valid_size = 0 <= idx < len(mem.values)
         value = mem.values[idx] if valid_size else 0
         blocked = mem.via_wmi(value) and not mem.wmi.ready
-        prepare = bool(blocked and getattr(mem.wmi, "can_prepare", False))
-        enroll.set_visible(prepare or bool(blocked and mem.wmi.can_enroll))
-        enroll.set_title(tr("Prepare ASUS WMI module") if prepare else tr("Enroll MOK certificate"))
-        register.set_label(tr("Prepare…") if prepare else tr("Enroll…"))
+        resume = bool(blocked and mem.wmi.can_enroll)
+        enroll.set_visible(resume or bool(blocked and mem.wmi.can_prepare))
+        enroll.set_subtitle(tr("Module signed. Submit the public key.") if resume
+                            else tr("Build and sign the module, then submit its key"))
+        register.set_label(tr("Resume…") if resume else tr("Set up…"))
         go.set_sensitive(bool(active is not None and valid_size and not blocked and menu.pending is None
                               and off.get_active() != restart.get_active()))
         go.set_label(tr("Shut down now") if off.get_active() else tr("Restart now"))
         text = ""
         if menu.pending is not None:
-            text = tr("Already scheduled to boot {}").format(core.bootkey(menu.pending))
-        elif blocked and not enroll.get_visible():
-            text = mem.wmi.message
+            target = next((r.title for r in menu.rows if r.plan.index == menu.pending),
+                          core.bootkey(menu.pending))
+            text = tr("Already scheduled to boot {}").format(target)
+        if getattr(mem.wmi, "pending_mok", False) or (blocked and not enroll.get_visible()):
+            text = "\n".join(filter(None, (text, mem.wmi.message)))
         register.set_tooltip_text(mem.wmi.message if blocked else None)
         note.set_text(text)
         note.set_visible(bool(text))

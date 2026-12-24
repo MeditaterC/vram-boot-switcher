@@ -196,9 +196,9 @@ def linux_enroll():
     state = core.px13_wmi.capability()
     if state.can_prepare:
         import mok_enroll
-        text = tr("Build and sign the ASUS WMI module on this computer for the running kernel?\n\nSwitching to or from 96 GiB uses an ASUS-specific interface. Tested only on HN7306EA with BIOS 314 and 128 GiB of RAM. Use on other devices at your own risk.\n\nThis step will not enroll a key, load the module, change VRAM or boot settings, or restart the computer.")
-        if zenity(text, ask=True):
-            subprocess.run(mok_enroll.PREPARE, cwd="/", check=True)
+        text = tr("Build and sign the ASUS WMI module on this computer for the running kernel, then submit its public key?\n\nIn the same terminal, set a temporary MOK password. Confirm Enroll MOK at your next Linux boot.\n\nSwitching to or from 96 GiB uses an ASUS-specific interface. Tested only on HN7306EA with BIOS 314 and 128 GiB of RAM. Use on other devices at your own risk.\n\nAfter verification, setup will request the current Linux entry for the next boot only. It will not load the module, change VRAM or restart the computer.")
+        if zenity(text, ask=True) is True:
+            subprocess.run(mok_enroll.SETUP, cwd="/", check=True)
         return
     if not state.can_enroll:
         zenity(state.message, info=True)
@@ -206,7 +206,7 @@ def linux_enroll():
     import mok_enroll
     text = (tr("Enroll the VRAM module’s public key?") +
             "\n\nSHA-256\n" + core.px13_wmi.manifest()["certificate"] +
-            tr("\n\nAuthenticate in the terminal and set a temporary MOK password. The next time you restart into Linux, confirm the certificate on the Enroll MOK screen.\n\nThis step will not load the module, adjust VRAM or restart your computer."))
+            tr("\n\nAuthenticate in the terminal and set a temporary MOK password. The next time you restart into Linux, confirm the certificate on the Enroll MOK screen.\n\nAfter verification, setup will request the current Linux entry for the next boot only. It will not load the module, change VRAM or restart the computer."))
     if zenity(text, ask=True) is True:
         subprocess.run(mok_enroll.TERMINAL, cwd="/", check=True)
 

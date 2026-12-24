@@ -8,8 +8,8 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parent
-DEST = ROOT / "uma-boot-switch-asus_1.5.0-1_amd64.deb"
-GENERIC = ROOT / "uma-boot-switch_1.5.0-1_all.deb"
+DEST = ROOT / "uma-boot-switch-asus_1.5.1-1_amd64.deb"
+GENERIC = ROOT / "uma-boot-switch_1.5.1-1_all.deb"
 EPOCH = 1767225600
 COMMON = ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
 # Explicit list: never package a local module, signing identity, log or build directory.
@@ -20,13 +20,13 @@ DATA.update({
     "usr/share/doc/uma-boot-switch-asus/copyright": "LICENSE",
     "usr/share/doc/uma-boot-switch-asus/WMI-COPYING": "wmi/COPYING",
     "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.md": "ASUS-WMI.md",
-    "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.zh-CN.md": "安装与验证.md",
+    "usr/share/doc/uma-boot-switch-asus/安装与验证.md": "安装与验证.md",
     "usr/share/applications/uma-boot-switch-asus.desktop": "显存与系统切换-扩展.desktop",
 })
 for shot in ("wmi-prepare.png", "wmi-prepare-en.png", "wmi-enroll.png", "wmi-enroll-en.png"):
     DATA["usr/share/doc/uma-boot-switch-asus/docs/" + shot] = "docs/" + shot
 CONTROL = b"""Package: uma-boot-switch-asus
-Version: 1.5.0-1
+Version: 1.5.1-1
 Architecture: amd64
 Section: utils
 Priority: optional
@@ -56,7 +56,7 @@ for files in (DATA, GENERIC_DATA):
     files["usr/share/icons/hicolor/scalable/apps/uma-boot-switch.svg"] = "assets/uma-boot-switch.svg"
 
 GENERIC_CONTROL = b"""Package: uma-boot-switch
-Version: 1.5.0-1
+Version: 1.5.1-1
 Architecture: all
 Section: utils
 Priority: optional

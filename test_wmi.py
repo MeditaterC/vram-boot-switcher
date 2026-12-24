@@ -318,6 +318,15 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(wmi.capability(self.tmp).candidate)
         self.kmod.assert_not_called()
 
+    def test_only_verified_pending_key_gets_boot_reminder(self):
+        self.keys.write_bytes(bytes(4))
+        (self.efi / ("MokNew-" + wmi.SHIM)).touch()
+        for verified in (False, True):
+            with patch.object(wmi, "pending_verified", return_value=verified):
+                state = wmi.capability(self.tmp)
+            self.assertEqual(getattr(state, "pending_mok", False), verified)
+            self.assertFalse(state.ready or state.can_prepare or state.can_enroll)
+
     def test_bad_artifact(self):
         for name in (wmi.identity.CERT, wmi.identity.NAME, "release.json"):
             path = wmi.FILES / name

@@ -2,7 +2,7 @@
 
 # VRAM & Boot Switcher
 
-[English](README.md) · 简体中文 · [下载 v1.5.0](https://github.com/MeditaterC/vram-boot-switcher/releases/tag/v1.5.0) · [校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/SHA256SUMS)
+[English](README.md) · 简体中文 · [下载 v1.5.1](https://github.com/MeditaterC/vram-boot-switcher/releases/tag/v1.5.1) · [校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/SHA256SUMS)
 
 **一次选好下次启动的系统和预留显存，随后重启或关机。** 例如，进入 Windows 做 GPU 运算时预留 64 GiB，回到 Linux 时改为 512 MiB。程序会分别记住各启动项的设置。也可以留在当前系统调整显存，或只切换启动项。
 
@@ -12,27 +12,32 @@
 
 截图使用模拟启动项，Windows 窗口由 Mono 渲染。系统显示语言为简体中文时使用中文，其他语言（含繁体中文）使用英文。启动项名称保留固件原文。
 
-**1.5.0 更新** · 两端共用图标、选项顺序和操作名称。Windows 窗口适配系统缩放和小屏幕。两端保存偏好后都会复核启动目标，写入被拒绝时会保留其他程序设置的启动计划。
+## 1.5.1 更新 · 华硕 WMI 扩展版
+
+- **一次完成模块准备和公钥提交。** 选择 WMI 档位，点击「设置…」，在同一终端完成编译、签名和提交 MOK 公钥。若签名后中断且尚未提交，可点「继续…」。
+- **下次启动进入 Linux。** 程序核实新请求后，会尝试通过 `BootNext` 安排一次启动到当前 Linux 的 shim 入口。等终端显示结果后再手动重启，选择 **Enroll MOK** 完成登记。默认启动顺序不变。若已有其他一次性启动计划或无法核实入口，请按提示手动选择 Linux。
+
+从 1.5.0 升级且内核未变时，原有有效签名和登记继续生效。已有待确认请求的用户请手动进入 Linux，无需再次提交。[查看 MOK 登记步骤和截图](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.1/安装与验证.md)
 
 ## 选择下载版本
 
 | 平台 | 文件 | 显存功能 |
 | --- | --- | --- |
-| Windows | [UMA-Boot-Switch.exe](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/UMA-Boot-Switch.exe) | 支持通过华硕 ATKACPI 返回兼容档位表的设备 |
-| Debian / Ubuntu | [uma-boot-switch_1.5.0-1_all.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/uma-boot-switch_1.5.0-1_all.deb) | 使用 amdgpu 提供的 UMA 档位 |
-| 开启 Secure Boot 的 Ubuntu amd64 | [uma-boot-switch-asus_1.5.0-1_amd64.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/uma-boot-switch-asus_1.5.0-1_amd64.deb) | 原生档位及可选的 96 GiB 华硕 WMI 模块 · [安装指南](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/安装与验证.md) |
+| Windows | [UMA-Boot-Switch.exe](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/UMA-Boot-Switch.exe) | 支持通过华硕 ATKACPI 返回兼容档位表的设备 |
+| Debian / Ubuntu | [uma-boot-switch_1.5.1-1_all.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/uma-boot-switch_1.5.1-1_all.deb) | 使用 amdgpu 提供的 UMA 档位 |
+| 开启 Secure Boot 的 Ubuntu amd64 | [uma-boot-switch-asus_1.5.1-1_amd64.deb](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/uma-boot-switch-asus_1.5.1-1_amd64.deb) | 原生档位及可选的 96 GiB 华硕 WMI 模块 · [安装指南](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.1/安装与验证.md) |
 
 > [!WARNING]
 > **当 amdgpu 没有提供 96 GiB 档位时，Linux 扩展版通过华硕专属 WMI 接口切入或离开这一档位。** 该路径仅在 ASUS ProArt PX13 HN7306EA、BIOS 314（`HN7306EA.314`）、Ryzen AI Max+ 395、Radeon 8060S、128 GiB 统一内存的组合上做过真机测试。**其他设备或配置的使用者请自行承担风险。** 程序不再按型号或 BIOS 版本设白名单。窗口显示的是 WMI 候选档位，授权后模块会读取实时档位表。若当前档位或目标档位缺失，或操作中档位表发生变化，程序会停止。
 
-所有版本都需要访问 UEFI 启动变量。没有兼容的显存接口时，仍可单独选择启动项。下载后请核对本版的 [SHA-256 校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.0/SHA256SUMS)。
+所有版本都需要访问 UEFI 启动变量。没有兼容的显存接口时，仍可单独选择启动项。下载后请核对本版的 [SHA-256 校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/SHA256SUMS)。
 
 - **Windows** 需要 .NET Framework 4.7.2 或更高版本。从可信目录运行未签名的单文件 EXE，通过 UAC 授权即可。无需安装程序、Python 或 PowerShell。
 - **Linux 通用版** 需要 Python 3.10+、GTK 4、libadwaita 1.4+、systemd 和 polkit。在下载目录运行下方命令，然后从应用菜单打开「显存与系统切换」。无需内核模块或 MOK 登记。
-- **华硕 WMI 扩展版** 需要当前内核的头文件。Linux 两个版本只装一个。扩展包提供源码，用户主动选择准备后才会在本机编译签名。1.5.0 更新了模块，即使旧版公钥已登记，也需要[重新准备模块并登记新公钥](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/安装与验证.md)。请保持 Secure Boot 开启。
+- **华硕 WMI 扩展版** 需要当前内核的头文件。Linux 两个版本只装一个。扩展包提供源码，点击「设置…」并授权后才会在本机编译签名。从 1.4.x 升级后，需要[重新准备模块并登记新公钥](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.1/安装与验证.md)。请保持 Secure Boot 开启。
 
 ```bash
-sudo apt install ./uma-boot-switch_1.5.0-1_all.deb
+sudo apt install ./uma-boot-switch_1.5.1-1_all.deb
 ```
 
 ## 使用方法
@@ -83,5 +88,5 @@ python3 -I -S -B switch.py --boot 0001 --target-mib 512 --poweroff
 
 ## 许可
 
-- 用户态应用及 `wmi/` 以外的项目文件采用 [MITNC-1.0（MIT + NO CLAUDE）](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/LICENSE)。第 2 节限制 Anthropic 等指定主体。其他符合条款的使用者可以商用、修改和分发，须遵守许可声明及再分发条件。
-- [wmi/ 中的内核模块、构建工具和测试代码](https://github.com/MeditaterC/vram-boot-switcher/tree/v1.5.0/wmi) 单独采用 [GPL-2.0-only](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.0/wmi/COPYING)。MITNC-1.0 的限制不适用于该目录。
+- 用户态应用及 `wmi/` 以外的项目文件采用 [MITNC-1.0（MIT + NO CLAUDE）](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.1/LICENSE)。第 2 节限制 Anthropic 等指定主体。其他符合条款的使用者可以商用、修改和分发，须遵守许可声明及再分发条件。
+- [wmi/ 中的内核模块、构建工具和测试代码](https://github.com/MeditaterC/vram-boot-switcher/tree/v1.5.1/wmi) 单独采用 [GPL-2.0-only](https://github.com/MeditaterC/vram-boot-switcher/blob/v1.5.1/wmi/COPYING)。MITNC-1.0 的限制不适用于该目录。
