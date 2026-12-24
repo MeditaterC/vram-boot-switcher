@@ -12,7 +12,7 @@ profile = (dmi / "product_sku").read_text().strip()
 if profile not in ("app", "approllback", "appreject", "apppending"):
     sys.exit(125)
 
-sys.path.append("/usr/lib/px13-uma-switch")
+sys.path.append("/usr/lib/uma-boot-switch-asus")
 import switch as core
 
 seen = []

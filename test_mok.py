@@ -56,7 +56,7 @@ class EnrollmentTests(unittest.TestCase):
         if args == [mok.TOOL, "--import", str(mok.CERT)]:
             self.assertEqual(set(kwargs), {"env", "cwd"})
             self.imported.append(args)
-            self.listed = mok.EXPECTED + "\n"
+            self.listed = mok.expected(self.der) + "\n"
             self.var.write_bytes(bytes(4) + signature_list(self.payload))
             self.auth.touch()
             return Mock(returncode=0)
@@ -119,6 +119,40 @@ class EnrollmentTests(unittest.TestCase):
         wmi.capability.return_value = wmi.Capability(True, False, "待确认")
         self.assertEqual(launcher.main(["--enroll-mok"]), 0)
         launcher.zenity.assert_called_once_with("待确认", info=True)
+        mok.subprocess.run.assert_not_called()
+
+    def test_prepare_action_cannot_submit_mok_or_switch(self):
+        mok.os.geteuid.return_value = 1000
+        self.p(launcher, "LINUX_APP", str(Path(launcher.__file__).resolve()))
+        self.p(launcher, "zenity", Mock(return_value=False))
+        wmi.capability.return_value = wmi.Capability(True, False, "build", can_prepare=True)
+        launcher.linux_enroll()
+        mok.subprocess.run.assert_not_called()
+        launcher.zenity.return_value = True
+        mok.subprocess.run.side_effect = None
+        launcher.linux_enroll()
+        mok.subprocess.run.assert_called_once_with(mok.PREPARE, cwd="/", check=True)
+        self.assertIn("HN7306EA", launcher.zenity.call_args.args[0])
+        self.assertIn("314", launcher.zenity.call_args.args[0])
+        launcher.menu.execute.assert_not_called()
+
+    def test_prepare_rechecks_state_and_only_builds(self):
+        mok.subprocess.run.side_effect = None
+        with self.assertRaises(ValueError):
+            mok.prepare()
+        mok.subprocess.run.assert_not_called()
+        wmi.capability.return_value = wmi.Capability(True, False, "prepare", can_prepare=True)
+        with patch.object(Path, "is_file", return_value=True):
+            mok.prepare()
+        mok.subprocess.run.assert_called_once_with(
+            [*mok.PYTHON, str(mok.HERE / "wmi/sign_once.py")], env=mok.ENV, cwd="/", check=True)
+        wmi.loaded.assert_not_called()
+        self.assertFalse(self.imported)
+
+    def test_prepare_requires_matching_headers(self):
+        wmi.capability.return_value = wmi.Capability(True, False, "prepare", can_prepare=True)
+        with patch.object(Path, "is_file", return_value=False), self.assertRaisesRegex(ValueError, "linux-headers"):
+            mok.prepare()
         mok.subprocess.run.assert_not_called()
 
     def test_terminal_never_handles_password(self):

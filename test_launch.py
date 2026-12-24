@@ -198,14 +198,10 @@ class TestArtifacts(unittest.TestCase):
 
     def test_package_contents(self):
         self.check_archive(deb.generic_package(), deb.GENERIC_CONTROL, deb.GENERIC_DATA)
-        if (deb.ROOT / "wmi/signed").is_dir():
-            extended = deb.package()
-            self.check_archive(extended, deb.CONTROL, deb.DATA)
-            if deb.DEST.exists():
-                self.assertEqual(deb.DEST.read_bytes(), extended)
-        else:
-            with self.assertRaises(FileNotFoundError):
-                deb.package()
+        extended = deb.package()
+        self.check_archive(extended, deb.CONTROL, deb.DATA)
+        if deb.DEST.exists():
+            self.assertEqual(deb.DEST.read_bytes(), extended)
 
     def check_archive(self, data, control, sources):
         raw = io.BytesIO(data)

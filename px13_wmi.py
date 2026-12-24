@@ -13,14 +13,13 @@ import subprocess
 import uuid
 
 from ui_language import tr
+from wmi import identity
 
-KERNEL = "7.0.0-48-generic"
+KERNEL = identity.KERNEL
 BIOS = "HN7306EA.314"
-MODULE = "px13_wmi_uma"
-CERT_SHA256 = "aa5e9fc36b47d0ac77684ccc27f73c1c30fb989fa02fd18b724a175173b82407"
-MODULE_SHA256 = "4ce240dc290096f8a744907f0d5e06d1417bce6dc15843d42503a9a52fa1ecfb"
-INSTALL = Path("/usr/lib/px13-uma-switch")
-FILES = Path(__file__).resolve().parent / "wmi/signed"
+MODULE = identity.MODULE
+INSTALL = identity.INSTALL
+FILES = identity.slot(KERNEL)
 SYS = Path("/sys")
 CONTROL = SYS / "kernel" / MODULE
 GUID = "97845ED0-4E6D-11DE-8A39-0800200C9A66"
@@ -38,12 +37,23 @@ class Capability:
     ready: bool
     message: str
     can_enroll: bool = False
+    can_prepare: bool = False
+
+
+def manifest():
+    try:
+        meta = identity.metadata(FILES)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(tr("WMI module or certificate verification failed.")) from exc
+    require(meta.get("source") == identity.source_id() and meta["kernel"] == platform.release(),
+            tr("The local WMI build does not match this kernel or driver."))
+    return meta
 
 
 def pending_marker(variables):
     # Public receipt for the current boot. Never read MokAuth or store a password.
     info = (variables / ("MokNew-" + SHIM)).stat()
-    return f"{CERT_SHA256} {info.st_ino} {info.st_mtime_ns} {info.st_size}\n"
+    return f"{manifest()['certificate']} {info.st_ino} {info.st_mtime_ns} {info.st_size}\n"
 
 
 RECEIPT = Path("/run/px13-uma-switch-mok.pending")
@@ -102,12 +112,9 @@ def capability(sysdir=SYS):
     """The unprivileged picker and --status never load a kernel module."""
     try:
         check_device(sysdir)
-        der = checked(FILES / "PX13-UMA.der", CERT_SHA256)
-        checked(FILES / (MODULE + ".ko"), MODULE_SHA256)
     except (OSError, ValueError) as exc:
         return Capability(False, False, str(exc))
     try:
-        require(platform.release() == KERNEL, tr("The 96 GiB extension requires kernel {}. Use a matching package.").format(KERNEL))
         variables = sysdir / "firmware/efi/efivars"
         require((variables / ("SecureBoot-" + EFI)).read_bytes()[4:] == b"\x01"
                 and (variables / ("SetupMode-" + EFI)).read_bytes()[4:] == b"\x00",
@@ -118,6 +125,15 @@ def capability(sysdir=SYS):
         require(not any((variables / (name + "-" + SHIM)).exists()
                         for name in ("MokDel", "MokDelAuth", "MokSBState")),
                 tr("Other MOK changes are pending. Review them first."))
+        if not os.path.lexists(FILES):
+            require(not any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")),
+                    tr("Other MOK changes are pending. Review them first."))
+            return Capability(True, False, tr("Prepare ASUS WMI for the running kernel before enrolling its key."),
+                              can_prepare=True)
+        trusted_install()
+        meta = manifest()
+        der = checked(FILES / identity.CERT, meta["certificate"])
+        checked(FILES / identity.NAME, meta["module"])
         if not enrolled((variables / ("MokListRT-" + SHIM)).read_bytes()[4:], der):
             if any((variables / (name + "-" + SHIM)).exists() for name in ("MokNew", "MokAuth")):
                 if pending_verified(variables):
@@ -130,8 +146,10 @@ def capability(sysdir=SYS):
 
 
 def trusted_install():
-    require(FILES == INSTALL / "wmi/signed", tr("Install the package first. Launch it from the application menu or installation directory."))
-    for path in (INSTALL, INSTALL / "wmi", FILES, FILES / "PX13-UMA.der", FILES / (MODULE + ".ko")):
+    require(Path(__file__).resolve().parent == INSTALL and FILES == identity.slot(KERNEL),
+            tr("Install the package first. Launch it from the application menu or installation directory."))
+    for path in (INSTALL, INSTALL / "wmi", identity.STATE, FILES, FILES / "release.json",
+                 FILES / identity.CERT, FILES / identity.NAME):
         info = path.lstat()
         require(not stat.S_ISLNK(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
                 tr("Unexpected owner or permissions on installed files. Module loading canceled."))

@@ -4,21 +4,14 @@
 import hashlib
 from pathlib import Path
 import platform
-import json
 import subprocess
 import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-SIGNED = HERE / "signed"
-CERT = SIGNED / "PX13-UMA.der"
-MODULE = SIGNED / "px13_wmi_uma.ko"
-META = json.loads((SIGNED / "release.json").read_text())
-DER_SHA256 = META["certificate"]
-SIGNED_SHA256 = META["module"]
-ORIGINAL_SHA256 = META["original"]
-RELEASE = META["kernel"]
-CN = META["signer"]
+sys.path.insert(0, str(HERE))
+import identity as ident
+
 ENV = {"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 
 
@@ -35,7 +28,14 @@ def run(*args, data=None):
     return subprocess.check_output(args, env=ENV, input=data).decode("utf-8", errors="replace").strip()
 
 
-def verify():
+def verify(signed):
+    meta = ident.metadata(signed)
+    CERT, MODULE = signed / ident.CERT, signed / ident.NAME
+    DER_SHA256, SIGNED_SHA256 = meta["certificate"], meta["module"]
+    RELEASE, ORIGINAL_SHA256, CN = meta["kernel"], meta["original"], meta["signer"]
+    check(RELEASE == platform.release(), "Kernel release mismatch")
+    if HERE == ident.INSTALL / "wmi" or "source" in meta:
+        check(meta.get("source") == ident.source_id(), "WMI source mismatch")
     check(not CERT.is_symlink() and not MODULE.is_symlink(), tr("Symbolic links are not allowed", "拒绝符号链接"))
     der = CERT.read_bytes()
     ko = MODULE.read_bytes()
@@ -49,6 +49,8 @@ def verify():
     end = len(ko) - len(magic) - 12
     original = ko[:end-length]
     check(hashlib.sha256(original).hexdigest() == ORIGINAL_SHA256, tr("Module differs from the verified original", "模块内容与已验证的原件不同"))
+    check(run("modinfo", "-F", "name", MODULE) == ident.MODULE, "Module name mismatch")
+    check(run("modinfo", "-F", "version", MODULE) == "1.2.0", "Module version mismatch")
     check(run("modinfo", "-F", "vermagic", MODULE).split()[0] == RELEASE, tr("Module kernel version mismatch", "模块内核版本不符"))
     check(run("modinfo", "-F", "signer", MODULE) == CN, tr("Unexpected signer", "签名人不符"))
     check(run("modinfo", "-F", "sig_hashalgo", MODULE) == "sha512", tr("Unexpected module signature algorithm", "模块签名算法不符"))
@@ -70,4 +72,6 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    if len(sys.argv) != 1:
+        raise SystemExit(2)
+    verify(ident.slot(ident.KERNEL) if HERE == ident.INSTALL / "wmi" else HERE / "signed")

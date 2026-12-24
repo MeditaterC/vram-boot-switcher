@@ -26,11 +26,19 @@
 3. 选择「重启」或「关机」。关机时也会安排下次开机的目标。使用移动硬盘上的系统时请保持连接。
 4. 先保存工作。Linux 点「授权并重启」或「授权并关机」，通过系统认证并核对设备后直接执行。Windows 需要先通过 UAC 才能读取固件入口，点「立即重启」或「立即关机」就执行。没有额外的确认框。取消或关闭选择窗口不会提交变更。
 
-## 记忆规则
+## 设置记忆位置
+
+| 版本 | 当前用户的配置位置 | 记录内容 |
+| --- | --- | --- |
+| Windows 单文件 EXE | 注册表 `HKEY_CURRENT_USER\Software\UmaBootSwitch` | `Last-…` 按来源入口记录上次目标，`Target-…` 按目标入口记录显存容量（MiB）及重启或关机。 |
+| Linux 通用版和华硕 WMI 扩展版 | 默认 `~/.config/uma-boot-switch/preferences.json`。设置了 `XDG_CONFIG_HOME` 时使用 `$XDG_CONFIG_HOME/uma-boot-switch/preferences.json`。 | `last` 保存各来源上次选择的目标，`profiles` 按目标保存 `mib` 和 `poweroff`。 |
+
+Windows 程序旁边没有配置文件。两种 Linux 版本共用同一份用户配置，Windows 和 Linux 之间不自动同步。取消窗口不保存修改。清除偏好不会撤销已生效的显存设置、引导计划或已登记的证书。
+
+### 记忆规则
 
 - 每个来源启动项记住上次的目标，每个目标分别记住容量和电源操作。窗口中切换目标会暂存本次编辑，只有提交的目标会保存到磁盘。
 - 记录使用启动编号和完整启动项内容的摘要，重排顺序不会串用设置。同名入口、复用旧编号的新入口分别处理。已消失的档位回到「保持不变」。
-- 各操作系统和用户分别保存。Linux 使用 `$XDG_CONFIG_HOME/uma-boot-switch/preferences.json`，默认在 `~/.config` 下。Windows 单文件版保存在当前用户的注册表 `HKEY_CURRENT_USER\Software\UmaBootSwitch`，程序旁边不需要配置文件。两端各自记忆，无需共享分区。
 - 首次升级没有旧版历史记录。程序不会根据系统名称猜测容量。保存的选择只预填界面，打开程序不会自动执行。
 
 ## 工作范围
@@ -45,12 +53,14 @@ Linux 原生显存支持来自 amdgpu 的 UMA 接口。Windows 探测兼容的�
 
 ## 安装
 
-**已安装本机签名扩展包的用户请保留扩展版。** 通用包与扩展包互斥，换成通用包会移除扩展提供的显存档位。
+**[华硕 WMI 扩展版](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.4.1/uma-boot-switch-asus_1.4.1-1_amd64.deb) 使用华硕专属 WMI 固件接口，仅在 ASUS ProArt PX13 HN7306EA、BIOS 314（`HN7306EA.314`）、128 GiB 内存组合上实测过。** 它支持切入或离开 96 GiB 档位，其他机型和固件版本会被拦截。请先阅读[本地编译、签名及登记说明](安装与验证.md)。
+
+两种公开 Linux 版本和原有私有签名版互斥。已经能正常使用私有版的用户可保留原包。改用公开扩展版需在自己的电脑上准备模块并登记新的公钥。
 
 **Linux 通用包**适用于有 systemd、efibootmgr、lsblk、polkit、GTK 4、libadwaita 1.4+ 和 Python 3.10+ 的 Debian 系发行版。在包所在目录运行以下命令，然后从应用菜单打开「显存与系统切换」。通用包不包含签名模块，也不要求登记 MOK。有关特定设备的 96 GiB 扩展，请参阅 [WMI 模块说明](wmi/README.md)。
 
 ```bash
-sudo apt install ./uma-boot-switch_1.4.0-1_all.deb
+sudo apt install ./uma-boot-switch_1.4.1-1_all.deb
 ```
 
 **Windows 单文件版**只需要 `UMA-Boot-Switch.exe`。可单独复制到可信目录，双击后通过 UAC，程序读取启动列表并显示选择窗口。需要 .NET Framework 4.7.2 或以上。无需 Python、PowerShell、额外 DLL 或解压安装。只要关闭选择窗口，就不会提交设置。
@@ -77,6 +87,7 @@ Linux 查看本次启动显存可用 `python3 -I -S -B switch.py --status`。命
 | 任务 | 命令 | 环境 |
 | --- | --- | --- |
 | 构建 Linux 通用包 | `python3 -I -B build_ubuntu.py` | Python 3.10+，标准库 |
+| 同时构建两个 Linux 包 | `python3 -I -B build_ubuntu.py --with-wmi` | 无需提供已签名模块或公钥 |
 | 构建 Windows 单文件 | `bash windows/build.sh` | Mono 开发工具、mcs、.NET Framework 4.7.2 引用程序集 |
 | 测试 Python 逻辑和打包 | `python3 -B -m unittest -q` | Linux，Python 3.10+ |
 | 测试 Linux 窗口 | `python3 -I -B wmi/tests/headless.py` | GTK 4、gtk4-broadwayd、PyGObject、libadwaita |
@@ -87,7 +98,7 @@ Linux 查看本次启动显存可用 `python3 -I -S -B switch.py --status`。命
 
 ## 可选扩展和许可
 
-[华硕 WMI 扩展](wmi/)仅支持已校验的特定配置。仓库只提供源代码与测试，不附带本机签名模块、密钥和硬件日志。通用构建无需该扩展。
+[华硕 WMI 扩展](wmi/)仅支持已校验的特定配置。公开扩展包提供驱动源码和本地准备工具，不附带已签名模块、密钥或硬件日志。通用构建无需该扩展。
 
 - 用户态主体、Windows 单文件程序及根目录文档采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。该许可对 Anthropic 等指定主体设有限制。其他符合条款的使用者可以商用、修改和分发，分发时须保留许可声明和第 2 节的限制。
 - [wmi/](wmi/) 中的内核模块、构建工具和测试代码单独采用 [GPL-2.0-only](wmi/COPYING)。MITNC-1.0 的限制不适用于该目录。

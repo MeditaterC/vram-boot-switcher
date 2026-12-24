@@ -21,7 +21,7 @@ from ui_language import UI_OPTION, tr
 
 TITLE = picker.TITLE
 LINUX_APP = ("/usr/lib/uma-boot-switch/launcher.py" if HERE == Path("/usr/lib/uma-boot-switch")
-             else "/usr/lib/px13-uma-switch/launcher.py")
+             else "/usr/lib/uma-boot-switch-asus/launcher.py")
 ZENITY = "/usr/bin/zenity"
 LIMIT = 180
 
@@ -82,7 +82,7 @@ def zenity(text, ask=False, *, info=False):
     args = [ZENITY, kind, "--no-markup",
             "--title=" + TITLE, "--width=520", "--text=" + text]
     if ask:
-        args += ["--default-cancel", tr("--ok-label=Open enrollment terminal"), tr("--cancel-label=Cancel"),
+        args += ["--default-cancel", tr("--ok-label=Open terminal"), tr("--cancel-label=Cancel"),
                  f"--timeout={LIMIT}"]
     else:
         args.append(tr("--ok-label=OK"))
@@ -179,12 +179,18 @@ def linux_enroll():
     core.require(os.geteuid() != 0 and str(Path(__file__).resolve()) == LINUX_APP,
                  tr("Start enrollment from the installed app as a regular user."))
     state = core.px13_wmi.capability()
+    if state.can_prepare:
+        import mok_enroll
+        text = tr("Build and sign the ASUS WMI driver for this kernel?\n\nThis uses an ASUS-specific firmware interface tested only on the ProArt PX13 HN7306EA with BIOS 314 (128 GiB). No certificate will be enrolled, no module loaded and no settings changed.")
+        if zenity(text, ask=True):
+            subprocess.run(mok_enroll.PREPARE, cwd="/", check=True)
+        return
     if not state.can_enroll:
         zenity(state.message, info=True)
         return
     import mok_enroll
     text = (tr("Enroll the VRAM module’s public key?") +
-            "\n\nSHA-256\n" + core.px13_wmi.CERT_SHA256 +
+            "\n\nSHA-256\n" + core.px13_wmi.manifest()["certificate"] +
             tr("\n\nAuthenticate in the terminal and set a temporary MOK password. The next time you restart into Linux, confirm the certificate on the Enroll MOK screen.\n\nThis step will not load the module, adjust VRAM or restart your computer."))
     if zenity(text, ask=True) is True:
         subprocess.run(mok_enroll.TERMINAL, cwd="/", check=True)

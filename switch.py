@@ -22,7 +22,7 @@ if sys.platform.startswith("linux"):
     else:
         from types import SimpleNamespace
         px13_wmi = SimpleNamespace(capability=lambda *args: SimpleNamespace(
-            candidate=False, ready=False, can_enroll=False, message=tr("The optional WMI extension is not installed.")))
+            candidate=False, ready=False, can_enroll=False, can_prepare=False, message=tr("The optional WMI extension is not installed.")))
 
 EFI_GLOBAL = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 WMI_SIZE = 96 * 1024

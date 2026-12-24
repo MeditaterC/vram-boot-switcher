@@ -107,7 +107,11 @@ def linux_widgets(prefs, callback):
         value = mem.values[idx] if valid_size else 0
         via_wmi = mem.via_wmi(value)
         blocked = via_wmi and not mem.wmi.ready
-        enroll.set_visible(bool(blocked and mem.wmi.can_enroll))
+        prepare = bool(blocked and mem.wmi.can_prepare)
+        enroll.set_visible(prepare or bool(blocked and mem.wmi.can_enroll))
+        enroll.set_title(tr("Prepare ASUS WMI") if prepare else tr("Enroll MOK certificate"))
+        enroll.set_subtitle(tr("Build and sign locally for this kernel") if prepare else tr("Submit the public key now. Restart when ready."))
+        register.set_label(tr("Prepare…") if prepare else tr("Enroll…"))
         go.set_sensitive(bool(active is not None and valid_size and not blocked and menu.pending is None
                               and off.get_active() != restart.get_active()))
         action_name = tr("shut down") if off.get_active() else tr("restart")

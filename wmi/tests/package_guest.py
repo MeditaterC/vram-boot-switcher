@@ -20,15 +20,13 @@ def guest_files(add, package):
         add(name, stat.S_IFREG | mode, data)
 
     with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package]))) as tar:
-        for name in ["switch.py", "px13_wmi.py", "ui_language.py", "wmi/signed/px13_wmi_uma.ko"]:
-            path = "usr/lib/px13-uma-switch/" + name
+        for name in ["switch.py", "px13_wmi.py", "ui_language.py", "wmi/identity.py",
+                     "wmi/Kbuild", "wmi/px13_wmi_uma.c", "wmi/px13_uma.h"]:
+            path = "usr/lib/uma-boot-switch-asus/" + name
             data = tar.extractfile("./" + path).read()
             if data != (HERE.parents[1] / name).read_bytes():
                 raise ValueError("包内文件与当前版本不符 " + name)
-            if name.endswith(".ko"):
-                module = data
-            else:
-                provide(path, data)
+            provide(path, data)
 
     provide("guest-app.py", (HERE / "guest-app.py").read_bytes())
     # Fixed Ubuntu 26.04 amd64 runtime. No user configuration or third-party modules.
@@ -43,4 +41,3 @@ def guest_files(add, package):
         if path.suffix == ".py" or (path.suffix == ".so" and path.name.split(".")[0] in
                                     {"_ctypes", "_hashlib", "_uuid"}):
             provide(str(path.relative_to("/")), path.read_bytes())
-    return module

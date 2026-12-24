@@ -68,9 +68,8 @@ def initramfs(release, module, package):
     add("wmi.ko", stat.S_IFREG | 0o444, subprocess.check_output(["zstd", "-dc", driver]))
     if package:
         from package_guest import guest_files
-        payload = guest_files(add, package)
-    else:
-        payload = module.read_bytes()
+        guest_files(add, package)
+    payload = module.read_bytes()
     add("px13_wmi_uma.ko", stat.S_IFREG | 0o444, payload)
     add("TRAILER!!!", 0)
     archive.extend(b"\0" * (-len(archive) % 512))
@@ -145,12 +144,19 @@ def main():
         sys.exit("请用普通用户运行，不要使用 sudo。")
     if args.release != platform.release():
         sys.exit("仅支持使用与本机内核版本相同的隔离测试环境。")
-    module = PROJECT / ("signed" if args.signed else "build") / "px13_wmi_uma.ko"
+    module = PROJECT / "build" / "px13_wmi_uma.ko"
     if args.package:
         PROFILES.clear()
         PROFILES.update(app=("314", 0), approllback=("314", 0), appreject=("314", 4), apppending=("314", 6))
-    print("Testing", args.package or module, flush=True)
-    image = initramfs(args.release, module, args.package)
+    with tempfile.TemporaryDirectory(prefix="wmi-sign-test-") as folder:
+        if args.package or args.signed:
+            sys.path.insert(0, str(PROJECT))
+            import sign_once
+            signed = Path(folder) / "signed"
+            sign_once.build(signed)
+            module = signed / "px13_wmi_uma.ko"
+        print("Testing", args.package or module, flush=True)
+        image = initramfs(args.release, module, args.package)
     listing = subprocess.run(["cpio", "-it", "--quiet"], input=image, check=True,
                              stdout=subprocess.PIPE).stdout.splitlines()
     if not {b"init", b"dev/console", b"wmi.ko", b"px13_wmi_uma.ko"} <= set(listing):

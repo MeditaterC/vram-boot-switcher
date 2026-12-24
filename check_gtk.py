@@ -67,8 +67,10 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
             assert go.get_sensitive() == state.ready
             if not state.ready:
                 assert note.get_text() == state.message
+            if state.can_prepare:
+                assert register.get_label() == ("准备…" if chinese else "Prepare…")
             register.emit("clicked")
-            assert result == ([picker.ENROLL_MOK] if state.can_enroll else [])
+            assert result == ([picker.ENROLL_MOK] if state.can_enroll or state.can_prepare else [])
             result.clear()
             go.emit("clicked")
             assert result == ([menu.request(1, 98304, False)] if state.ready else [])
@@ -99,11 +101,12 @@ def verify(state, root, *, gpu=True, current=1, pending=None):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    for status in [wmi.Capability(True, False, "需登记公钥。" if chinese else "Enroll the key.", True),
+    for status in [wmi.Capability(True, False, "准备模块" if chinese else "Prepare", can_prepare=True),
+                   wmi.Capability(True, False, "需登记公钥。" if chinese else "Enroll the key.", True),
                    wmi.Capability(True, False, "待确认。" if chinese else "Pending."),
                    wmi.Capability(True, True, "已登记。" if chinese else "Enrolled."), None]:
         verify(status, Path(tmp))
     verify(None, Path(tmp), gpu=False)
     verify(None, Path(tmp), current=None)
     verify(None, Path(tmp), pending=4)
-print("GTK OK, 7 configurations", os.environ.get("LANGUAGE") or os.environ.get("LANG"))
+print("GTK OK, 8 configurations", os.environ.get("LANGUAGE") or os.environ.get("LANG"))

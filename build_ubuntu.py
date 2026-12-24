@@ -3,49 +3,44 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
-import json
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parent
-DEST = ROOT / "px13-uma-switch_1.4.0-1_amd64.deb"
-GENERIC = ROOT / "uma-boot-switch_1.4.0-1_all.deb"
+DEST = ROOT / "uma-boot-switch-asus_1.4.1-1_amd64.deb"
+GENERIC = ROOT / "uma-boot-switch_1.4.1-1_all.deb"
 EPOCH = 1767225600
-DATA = {
-    "usr/share/doc/px13-uma-switch/copyright": "LICENSE",
-    "usr/share/doc/px13-uma-switch/WMI-COPYING": "wmi/COPYING",
-    "usr/lib/px13-uma-switch/ui_language.py": "ui_language.py",
-    "usr/lib/px13-uma-switch/launcher.py": "launcher.py",
-    "usr/lib/px13-uma-switch/bootmenu.py": "bootmenu.py",
-    "usr/lib/px13-uma-switch/switch.py": "switch.py",
-    "usr/lib/px13-uma-switch/picker.py": "picker.py",
-    "usr/lib/px13-uma-switch/px13_wmi.py": "px13_wmi.py",
-    "usr/lib/px13-uma-switch/mok_enroll.py": "mok_enroll.py",
-    "usr/lib/px13-uma-switch/wmi/verify.py": "wmi/verify.py",
-    "usr/lib/px13-uma-switch/wmi/signed/PX13-UMA.der": "wmi/signed/PX13-UMA.der",
-    "usr/lib/px13-uma-switch/wmi/signed/px13_wmi_uma.ko": "wmi/signed/px13_wmi_uma.ko",
-    "usr/lib/px13-uma-switch/wmi/signed/release.json": "wmi/signed/release.json",
-    "usr/share/doc/px13-uma-switch/secure-boot.md": "安装与验证.md",
-    "usr/share/applications/px13-uma-switch.desktop": "显存与系统切换-扩展.desktop",
-}
-CONTROL = b"""Package: px13-uma-switch
-Version: 1.4.0-1
+COMMON = ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
+# Explicit list: never package a local module, signing identity, log or build directory.
+WMI = ("px13_wmi.py", "mok_enroll.py", "wmi/identity.py", "wmi/verify.py", "wmi/sign_once.py",
+       "wmi/px13_uma.h", "wmi/px13_wmi_uma.c", "wmi/Kbuild")
+DATA = {"usr/lib/uma-boot-switch-asus/" + name: name for name in COMMON + WMI}
+DATA.update({
+    "usr/share/doc/uma-boot-switch-asus/copyright": "LICENSE",
+    "usr/share/doc/uma-boot-switch-asus/WMI-COPYING": "wmi/COPYING",
+    "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.md": "ASUS-WMI.md",
+    "usr/share/doc/uma-boot-switch-asus/ASUS-WMI.zh-CN.md": "安装与验证.md",
+    "usr/share/applications/uma-boot-switch-asus.desktop": "显存与系统切换-扩展.desktop",
+})
+CONTROL = b"""Package: uma-boot-switch-asus
+Version: 1.4.1-1
 Architecture: amd64
 Section: utils
 Priority: optional
-Maintainer: Local user <uma-switch@localhost.invalid>
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4), zenity, pkexec, efibootmgr, util-linux, systemd, kmod, mokutil, openssl, ptyxis, sudo | sudo-rs
-Description: One-time UEFI boot selector with optional VRAM settings
- Select a registered boot target and optional UMA size for the next start.
- Includes an optional signed WMI module for BIOS 314 and 7.0.0-48-generic.
- No module loading, automatic enrollment or firmware changes during install.
+Maintainer: VRAM Boot Switcher <149754760+MeditaterC@users.noreply.github.com>
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4), zenity, pkexec, efibootmgr, util-linux, systemd, kmod, mokutil, openssl (>= 3), ptyxis, sudo | sudo-rs, build-essential
+Conflicts: px13-uma-switch, uma-boot-switch
+Description: VRAM and Boot Switcher with ASUS-specific WMI support
+ ASUS proprietary WMI firmware interface. Hardware tested only on ASUS
+ ProArt PX13 HN7306EA, BIOS HN7306EA.314, with 128 GiB of memory.
+ Includes source. Prepare the module with matching Linux headers locally.
+ No automatic build, key enrollment, module loading or firmware changes.
 """
 
 
 GENERIC_DATA = {
-    "usr/lib/uma-boot-switch/" + name: name for name in ("bootmenu.py", "launcher.py", "switch.py", "picker.py", "ui_language.py")
+    "usr/lib/uma-boot-switch/" + name: name for name in COMMON
 }
 GENERIC_DATA["usr/share/applications/uma-boot-switch.desktop"] = "显存与系统切换.desktop"
 GENERIC_DATA["usr/share/doc/uma-boot-switch/copyright"] = "LICENSE"
@@ -54,13 +49,13 @@ GENERIC_DATA.update({
     for name in ("README.md", "README.zh-CN.md", "docs/linux.png", "docs/linux-en.png")
 })
 GENERIC_CONTROL = b"""Package: uma-boot-switch
-Version: 1.4.0-1
+Version: 1.4.1-1
 Architecture: all
 Section: utils
 Priority: optional
-Maintainer: Local user <uma-switch@localhost.invalid>
+Maintainer: VRAM Boot Switcher <149754760+MeditaterC@users.noreply.github.com>
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4), zenity, pkexec, efibootmgr, util-linux, systemd
-Conflicts: px13-uma-switch
+Conflicts: px13-uma-switch, uma-boot-switch-asus
 Description: One-time UEFI boot selector with optional VRAM settings
  Select an active firmware boot target and optional AMD UMA size.
  No kernel modules, automatic enrollment or firmware changes during install.
@@ -104,28 +99,17 @@ def generic_package():
 
 
 def package():
-    files = {dest: (ROOT / src).read_bytes() for dest, src in DATA.items()}
-    base = "usr/lib/px13-uma-switch/"
-    signed = base + "wmi/signed/"
-    meta = json.loads(files[signed + "release.json"])
-    for name, key in [("PX13-UMA.der", "certificate"), ("px13_wmi_uma.ko", "module")]:
-        digest = hashlib.sha256(files[signed + name]).hexdigest()
-        if digest != meta[key] or digest.encode() not in files[base + "px13_wmi.py"]:
-            raise ValueError(f"签名发布文件与应用校验值不同 {name}")
-    return assemble(files, CONTROL)
+    return assemble({dest: (ROOT / src).read_bytes() for dest, src in DATA.items()}, CONTROL)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="构建通用 Linux 安装包，不安装或加载任何模块。")
+    parser = argparse.ArgumentParser(description="Build reproducible DEBs without installing or loading drivers.")
     parser.add_argument("--with-wmi", action="store_true",
-                        help="同时构建本机扩展包，要求 wmi/signed 下的签名文件与源码固定摘要一致")
+                        help="Also build the ASUS WMI edition with driver source and no prebuilt module or keys")
     opts = parser.parse_args()
     artifacts = [(GENERIC, generic_package())]
     if opts.with_wmi:
-        try:
-            artifacts.append((DEST, package()))
-        except FileNotFoundError as exc:
-            parser.error(f"扩展包缺少 {Path(exc.filename).name}，请参阅 wmi/README.md。")
+        artifacts.append((DEST, package()))
     for path, data in artifacts:
         path.write_bytes(data)
         print(path.name, path.stat().st_size, "bytes")

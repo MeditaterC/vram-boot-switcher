@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -18,10 +19,34 @@ CERT = wmi.FILES / "PX13-UMA.der"
 VARS = wmi.SYS / "firmware/efi/efivars"
 TOOL = "/usr/bin/mokutil"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
-EXPECTED = "e0c2779cd6 PX13 UMA 1.2 7.0.0-48 e06079de"
 PYTHON = ["/usr/bin/python3", "-I", "-S", "-B", "-X", "utf8", "-X", UI_OPTION]
 TERMINAL = ["/usr/bin/ptyxis", "--standalone", tr("--title=Enroll MOK certificate"), "--",
             *PYTHON, str(APP), "--terminal"]
+
+PREPARE = ["/usr/bin/ptyxis", "--standalone", "--title=ASUS WMI", "--",
+           *PYTHON, str(APP), "--prepare-terminal"]
+
+
+def expected(der):
+    # mokutil displays a short SHA-1 label. Trust is based on the full DER and SHA-256.
+    prefix = hashlib.sha1(der, usedforsecurity=False).hexdigest()[:10]
+    return prefix + " " + wmi.manifest()["signer"]
+
+
+def prepare():
+    wmi.require(Path(__file__).resolve() == APP and os.geteuid() == 0 and sys.stdin.isatty(),
+                tr("Start enrollment from the installed application."))
+    with APP.open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = wmi.capability()
+        wmi.require(state.can_prepare, state.message)
+        headers = Path("/lib/modules") / wmi.KERNEL / "build"
+        wmi.require((headers / "scripts/sign-file").is_file(),
+                    tr("Install the matching kernel headers first. Run sudo apt install linux-headers-{}").format(wmi.KERNEL))
+        subprocess.run([*PYTHON, str(HERE / "wmi/sign_once.py")], env=ENV, cwd="/", check=True)
+        wmi.trusted_install()
+        print(tr("ASUS WMI is ready for enrollment. Reopen the app and verify the certificate before enrolling it."))
+        print("SHA-256 ", wmi.manifest()["certificate"], flush=True)
 
 
 def listing(option):
@@ -36,7 +61,7 @@ def check_install():
     wmi.trusted_install()
     state = wmi.capability()
     wmi.require(state.can_enroll, state.message)
-    return wmi.checked(CERT, wmi.CERT_SHA256)
+    return wmi.checked(CERT, wmi.manifest()["certificate"])
 
 
 def check_pending(der):
@@ -46,7 +71,7 @@ def check_pending(der):
     pending = var.read_bytes()[4:]
     wmi.require(wmi.enrolled(pending, der) and len(pending) == 44 + len(der)
                 and (VARS / ("MokAuth-" + wmi.SHIM)).exists()
-                and listing("--list-new") == [EXPECTED] and not listing("--list-delete")
+                and listing("--list-new") == [expected(der)] and not listing("--list-delete")
                 and wmi.pending_marker(VARS) == before,
                 tr("The pending list differs from the expected list. Review it before importing again."))
     return before
@@ -83,7 +108,7 @@ def submit():
             marker = check_pending(der)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise ValueError(tr("Could not verify a single pending certificate. Run sudo mokutil --list-new --short before submitting again.")) from exc
-        print(tr("\nPublic key submitted and verified. Confirmation after restart is pending.\n") + EXPECTED.split()[0], flush=True)
+        print(tr("\nPublic key submitted and verified. Confirmation after restart is pending.\n") + expected(der).split()[0], flush=True)
         try:
             publish(marker)
         except OSError:
@@ -93,15 +118,22 @@ def submit():
 
 def terminal():
     wmi.require(os.geteuid() != 0 and sys.stdin.isatty(), tr("Open a local terminal as a regular user."))
-    check_install()
+    der = check_install()
     print(tr("Enroll the VRAM module’s public key\nOnly the certificate below will be submitted. VRAM and Secure Boot will stay unchanged. No automatic restart.\n")
-          + EXPECTED.split()[0] + "\nSHA-256  " + wmi.CERT_SHA256 +
+          + expected(der).split()[0] + "\nSHA-256  " + wmi.manifest()["certificate"] +
           tr("\n\nIf sudo asks, enter your system login password first. Then mokutil will ask you to set a temporary password."), flush=True)
     return subprocess.run(["/usr/bin/sudo", "--", *PYTHON, str(APP), "--submit"], cwd="/").returncode
 
 
 def main(args):
     try:
+        if args == ["--prepare-terminal"]:
+            wmi.require(os.geteuid() != 0 and sys.stdin.isatty() and Path(__file__).resolve() == APP,
+                        tr("Open a local terminal as a regular user."))
+            return subprocess.run(["/usr/bin/sudo", "--", *PYTHON, str(APP), "--prepare"], cwd="/").returncode
+        if args == ["--prepare"]:
+            prepare()
+            return 0
         if args == ["--submit"]:
             submit()
             return 0
@@ -112,7 +144,7 @@ def main(args):
         print(tr("Stopped."), str(exc) or tr("Canceled."), file=sys.stderr)
         return 2
     finally:
-        if args == ["--terminal"] and sys.stdin.isatty():
+        if args in (["--terminal"], ["--prepare-terminal"]) and sys.stdin.isatty():
             try:
                 input(tr("\nPress Enter to close this window."))
             except (KeyboardInterrupt, EOFError):

@@ -1,6 +1,7 @@
 """Simulated Linux worker, no real module, graphics, EFI or power operations."""
 from contextlib import ExitStack, contextmanager, redirect_stdout, redirect_stderr
 import hashlib
+import json
 import io
 import os
 from pathlib import Path
@@ -252,8 +253,10 @@ def mock_identity(stack, root):
     (signed / "PX13-UMA.der").write_bytes(cert)
     (signed / (wmi.MODULE + ".ko")).write_bytes(module)
     stack.enter_context(patch.object(wmi, "FILES", signed))
-    stack.enter_context(patch.object(wmi, "CERT_SHA256", hashlib.sha256(cert).hexdigest()))
-    stack.enter_context(patch.object(wmi, "MODULE_SHA256", hashlib.sha256(module).hexdigest()))
+    meta = dict(kernel=wmi.KERNEL, source=wmi.identity.source_id(), signer="Synthetic WMI",
+                module=hashlib.sha256(module).hexdigest(), certificate=hashlib.sha256(cert).hexdigest(),
+                original="1"*64)
+    (signed / "release.json").write_text(json.dumps(meta))
     return cert
 
 
@@ -263,6 +266,8 @@ class PreflightTests(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.tmp = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.der = mock_identity(self.stack, self.tmp)
+        self.real_trust = wmi.trusted_install
+        self.stack.enter_context(patch.object(wmi, "trusted_install"))
         self.efi = self.tmp / "firmware/efi/efivars"
         self.efi.mkdir(parents=True)
         self.secure = self.efi / ("SecureBoot-" + wmi.EFI)
@@ -273,6 +278,7 @@ class PreflightTests(unittest.TestCase):
         self.lockdown = self.tmp / "kernel/security/lockdown"
         self.lockdown.parent.mkdir(parents=True)
         self.lockdown.write_text("none [integrity] confidentiality")
+        self.real_check = wmi.check_device
         self.device = self.stack.enter_context(patch.object(wmi, "check_device"))
         self.kernel = self.stack.enter_context(patch.object(wmi.platform, "release", return_value=wmi.KERNEL))
         self.kmod = self.stack.enter_context(patch.object(wmi, "kmod"))
@@ -305,23 +311,63 @@ class PreflightTests(unittest.TestCase):
         self.kmod.assert_not_called()
 
     def test_bad_artifact(self):
-        with patch.object(wmi, "MODULE_SHA256", "0"*64):
-            self.assertFalse(wmi.capability(self.tmp).candidate)
-        with patch.object(wmi, "CERT_SHA256", "0"*64):
-            self.assertFalse(wmi.capability(self.tmp).candidate)
+        for name in (wmi.identity.CERT, wmi.identity.NAME, "release.json"):
+            path = wmi.FILES / name
+            original = path.read_bytes()
+            path.write_bytes(b"tampered")
+            state = wmi.capability(self.tmp)
+            self.assertFalse(state.ready or state.can_enroll or state.can_prepare)
+            path.write_bytes(original)
         self.kmod.assert_not_called()
 
+    def test_first_run_and_missing_kernel_build(self):
+        with patch.object(wmi, "FILES", self.tmp / "new-slot"):
+            state = wmi.capability(self.tmp)
+            self.assertTrue(state.can_prepare and state.candidate)
+            self.assertFalse(state.ready or state.can_enroll)
+            (self.efi / ("MokNew-" + wmi.SHIM)).touch()
+            self.assertFalse(wmi.capability(self.tmp).can_prepare)
+            self.kmod.assert_not_called()
+
+    def test_manifest_cannot_be_retargeted_to_other_source(self):
+        path = wmi.FILES / "release.json"
+        meta = json.loads(path.read_bytes())
+        meta["source"] = "2"*64
+        path.write_text(json.dumps(meta))
+        state = wmi.capability(self.tmp)
+        self.assertFalse(state.can_enroll or state.ready or state.can_prepare)
+        self.kmod.assert_not_called()
+
+    def test_mismatched_board_or_bios_never_offers_setup(self):
+        dmi = self.tmp / "class/dmi/id"
+        dmi.mkdir(parents=True)
+        for name, value in dict(sys_vendor="ASUS", product_name="ProArt PX13 HN7306EA",
+                                board_name="HN7306EA", bios_version="HN7306EA.315").items():
+            (dmi / name).write_text(value)
+        self.device.side_effect = self.real_check
+        for key, value in (("bios_version", "HN7306EA.315"), ("board_name", "other")):
+            (dmi / "bios_version").write_text(wmi.BIOS)
+            (dmi / key).write_text(value)
+            state = wmi.capability(self.tmp)
+            self.assertFalse(state.candidate or state.ready or state.can_prepare or state.can_enroll)
+        self.kmod.assert_not_called()
+
+    def test_local_slots_are_kernel_specific(self):
+        self.assertNotEqual(wmi.identity.slot("kernel-A"), wmi.identity.slot("kernel-B"))
+        for invalid in ("", "..", "a/b", "../a", "a b"):
+            with self.assertRaises(ValueError):
+                wmi.identity.slot(invalid)
+
     def test_different_kernel_blocks_96(self):
-        self.kernel.return_value = "7.0.0-49-generic"
+        self.kernel.return_value = "different-kernel"
         state = wmi.capability(self.tmp)
         self.assertTrue(state.candidate)
-        self.assertFalse(state.ready)
-        self.assertIn(wmi.KERNEL, state.message)
+        self.assertFalse(state.ready or state.can_enroll)
         self.kmod.assert_not_called()
 
     def test_runtime_file_ownership(self):
         with self.assertRaisesRegex(ValueError, "安装" if CHINESE else "Install"):
-            wmi.trusted_install()
+            self.real_trust()
         self.kmod.assert_not_called()
 
     def test_no_module_access_if_untrusted(self):
@@ -391,10 +437,14 @@ class PreflightTests(unittest.TestCase):
         self.assertNotIn(b"postinst", deb.CONTROL)
         self.assertNotIn(b"preinst", deb.CONTROL)
         for path in deb.DATA:
-            self.assertTrue(path.startswith(("usr/lib/px13-uma-switch/", "usr/share/")))
+            self.assertTrue(path.startswith(("usr/lib/uma-boot-switch-asus/", "usr/share/")))
             self.assertFalse(path.endswith((".pem", ".key", ".priv", ".service")))
-        self.assertEqual([p for p in deb.DATA if p.endswith(".ko")],
-                         ["usr/lib/px13-uma-switch/wmi/signed/px13_wmi_uma.ko"])
+        self.assertFalse(any(path.endswith((".ko", ".der", ".crt", ".json")) for path in deb.DATA))
+        self.assertNotIn("wmi/signed", str(deb.DATA))
+        self.assertTrue({"wmi/px13_wmi_uma.c", "wmi/identity.py", "wmi/Kbuild", "wmi/px13_uma.h",
+                         "wmi/sign_once.py", "wmi/verify.py"} <= set(deb.DATA.values()))
+        self.assertIn(b"HN7306EA.314", deb.CONTROL)
+        self.assertIn(b"ASUS proprietary WMI", deb.CONTROL)
 
 
 if __name__ == "__main__":

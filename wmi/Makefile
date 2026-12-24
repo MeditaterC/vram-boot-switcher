@@ -31,8 +31,7 @@ vm-test: check
 
 .PHONY: vm-signed vm-package
 vm-signed:
-	python3 -I -B verify.py
 	python3 -I -B tests/vm_test.py --signed --release "$(KREL)" --debs "$(DEBS)"
 
 vm-package:
-	python3 -I -B tests/vm_test.py --package "$(CURDIR)/../px13-uma-switch_1.4.0-1_amd64.deb" --debs "$(DEBS)"
+	python3 -I -B tests/vm_test.py --package "$(CURDIR)/../uma-boot-switch-asus_1.4.1-1_amd64.deb" --debs "$(DEBS)"
