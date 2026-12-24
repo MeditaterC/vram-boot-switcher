@@ -5,10 +5,13 @@ import configparser
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -21,8 +24,6 @@ import build_ubuntu as deb
 import launcher as ui
 import switch as m
 import bootmenu as bm
-import tempfile
-import os
 
 
 class TestClick(unittest.TestCase):
@@ -202,6 +203,16 @@ class TestClick(unittest.TestCase):
 
 
 class TestArtifacts(unittest.TestCase):
+    def test_isolated_entry_points(self):
+        # Exercise imports without the test runner's sys.path, Mono or firmware access.
+        with tempfile.TemporaryDirectory() as cwd:
+            for script, option in (("linux/switch.py", "--status"), ("windows/test.py", "--gui")):
+                with self.subTest(script=script):
+                    result = subprocess.run([sys.executable, "-I", "-S", "-B", ROOT / script, "--help"],
+                                            cwd=cwd, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(option, result.stdout)
+
     def test_launchers(self):
         ini = configparser.ConfigParser(interpolation=None)
         ini.read(deb.ROOT / "linux/显存与系统切换-扩展.desktop", encoding="utf-8")
@@ -287,6 +298,8 @@ class TestArtifacts(unittest.TestCase):
         self.assertEqual(list(parts), ["debian-binary", "control.tar.gz", "data.tar.gz"])
         self.assertEqual(parts["debian-binary"], b"2.0\n")
         for key in ["control.tar.gz", "data.tar.gz"]:
+            # RFC 1952 OS byte must be independent of the build interpreter.
+            self.assertEqual(parts[key][9], 255)
             with tarfile.open(fileobj=io.BytesIO(parts[key]), mode="r:gz") as tar:
                 payload = {}
                 for member in tar:

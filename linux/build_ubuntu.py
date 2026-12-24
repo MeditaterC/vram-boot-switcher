@@ -73,7 +73,9 @@ Description: One-time UEFI boot selector with optional VRAM settings
 
 def archive(contents):
     raw = BytesIO()
-    with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as tar:
+    # gzip.compress(mtime=0) uses the host OS byte on Python 3.11 and 3.12.
+    with (gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as compressed,
+          tarfile.open(fileobj=compressed, mode="w", format=tarfile.GNU_FORMAT) as tar):
         dirs = sorted({p.as_posix() for name in contents for p in PurePosixPath(name).parents})
         for name in dirs + list(contents):
             folder = name in dirs
@@ -88,7 +90,7 @@ def archive(contents):
             else:
                 member.size = len(contents[name])
                 tar.addfile(member, BytesIO(contents[name]))
-    return gzip.compress(raw.getvalue(), compresslevel=9, mtime=0)
+    return raw.getvalue()
 
 
 def member(name, data):

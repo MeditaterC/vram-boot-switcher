@@ -1,4 +1,5 @@
 """Compile the WinForms test harness on Linux and feed it artificial firmware records."""
+import argparse
 import os
 from pathlib import Path
 import subprocess
@@ -6,8 +7,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-import test_switch as fixtures
+sys.path[:0] = [str(HERE.parent / "linux"), str(HERE.parent)]
+from tests import test_switch as fixtures
 import bootmenu as menu
 import switch as core
 import picker
@@ -15,9 +16,9 @@ import ui_language as ui
 
 
 def main():
-    if sys.argv[1:] not in ([], ["--gui"]):
-        raise SystemExit("Usage: python3 -I -B windows/test.py [--gui]")
-    gui = sys.argv[1:] == ["--gui"]
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--gui", action="store_true", help="Also run WinForms layout tests on the current display")
+    gui = parser.parse_args().gui
     compiler = Path(os.environ.get("MONO_PATH",".")) / "mcs.exe"
     command = ["mono", str(compiler)] if compiler.is_file() else ["mcs"]
     with tempfile.TemporaryDirectory() as tmp:
