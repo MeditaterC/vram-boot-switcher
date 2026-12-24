@@ -4,7 +4,7 @@
 
 English · [简体中文](README.zh-CN.md) · [Download v1.5.1](https://github.com/MeditaterC/vram-boot-switcher/releases/tag/v1.5.1) · [Checksums](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/SHA256SUMS)
 
-**Choose a UEFI boot entry and reserved VRAM together, then restart or shut down.** For example, reserve 64 GiB when booting Windows for a GPU workload and 512 MiB when returning to Linux. The app remembers each destination’s settings. You can also change VRAM for the current system or select a boot entry on its own.
+**For gfx1151 devices. Choose a UEFI boot entry and reserved VRAM together, then restart or shut down.** For example, reserve 64 GiB when booting Windows for a GPU workload and 512 MiB when returning to Linux. The app remembers each destination’s settings. You can also change VRAM for the current system or select a boot entry on its own.
 
 | Windows · WinForms | Linux · GTK 4 |
 | --- | --- |
