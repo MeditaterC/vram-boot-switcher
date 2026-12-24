@@ -4,7 +4,7 @@
 
 [English](README.md) · 简体中文 · [下载 v1.5.1](https://github.com/MeditaterC/vram-boot-switcher/releases/tag/v1.5.1) · [校验值](https://github.com/MeditaterC/vram-boot-switcher/releases/download/v1.5.1/SHA256SUMS)
 
-**一次选好下次启动的系统和预留显存，随后重启或关机。** 例如，进入 Windows 做 GPU 运算时预留 64 GiB，回到 Linux 时改为 512 MiB。程序会分别记住各启动项的设置。也可以留在当前系统调整显存，或只切换启动项。
+**为gfx1151设备一次选好下次启动的系统和预留显存，随后重启或关机。** 例如，进入 Windows 做 GPU 运算时预留 64 GiB，回到 Linux 时改为 512 MiB。程序会分别记住各启动项的设置。也可以留在当前系统调整显存，或只切换启动项。
 
 | Windows · WinForms | Linux · GTK 4 |
 | --- | --- |
